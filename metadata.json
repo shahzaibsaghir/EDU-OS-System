@@ -1,0 +1,12 @@
+{
+  "name": "Copy of Orasoft Attendance and Management System",
+  "description": "A comprehensive institute management system for Orasoft, featuring 3D animated cards, portal-based role management, AI liveness detection for attendance, and a full-featured admin dashboard.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

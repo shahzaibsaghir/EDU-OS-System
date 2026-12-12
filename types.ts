@@ -1,0 +1,523 @@
+
+export type Role = 'super_admin' | 'admin' | 'teacher' | 'staff' | 'student' | 'parent' | 'applicant' | 'guest';
+export type UserStatus = 'active' | 'withdrawn' | 'on-leave';
+
+export type InstitutionType =
+  | 'Public University'
+  | 'Private University'
+  | 'Affiliated College'
+  | 'Institute'
+  | 'Training Center';
+
+export type InstitutionStatus = 'active' | 'suspended';
+
+export interface Campus {
+  id: string;
+  name: string;
+  city: string;
+}
+
+export interface Institution {
+  id: string;
+  name: string;
+  shortCode: string;
+  type: InstitutionType;
+  city: string;
+  officialDomain?: string;
+  status?: InstitutionStatus;
+  campuses: Campus[];
+}
+
+export interface InstitutionRequest {
+  id: string;
+  institutionName: string;
+  shortCode: string;
+  type: InstitutionType;
+  officialDomain: string;
+  accreditationRef: string;
+  city: string;
+  campusCount: number;
+  adminName: string;
+  adminEmail: string;
+  adminPhone: string;
+  proposedUsername: string;
+  proposedPassword: string;
+  notes?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  submittedAt: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+}
+
+export interface SalesInquiry {
+  id: string;
+  kind: 'demo' | 'sales';
+  fullName: string;
+  workEmail: string;
+  phone: string;
+  institutionName: string;
+  institutionType: InstitutionType;
+  estimatedStudents: string;
+  preferredDate?: string;
+  message: string;
+  status: 'new' | 'scheduled' | 'contacted';
+  submittedAt: string;
+}
+
+export interface PlatformAuditEntry {
+  id: string;
+  actor: string;
+  action: string;
+  target: string;
+  timestamp: string;
+}
+
+
+export interface User {
+  id: string;
+  institutionId?: string;
+  campusId?: string;
+  name: string;
+  email: string;
+  role: Role;
+  password?: string;
+  rollNo?: string;
+  shift?: string;
+  course?: string; // Links to Course.id
+  semester?: string;
+  phone?: string;
+  parentPhone?: string;
+  parentEmail?: string;
+  fatherName?: string;
+  motherName?: string;
+  emergencyContact?: string;
+  parentPassword?: string;
+  pic?: string;
+  faceToken?: string;
+  faceDescriptor?: string; // JSON string of the 128-float array
+  courseStartDate?: string; // ISO Date string
+  courseEndDate?: string; // ISO Date string
+  isCertRequested?: boolean;
+  lastIp?: string;
+  profileComplete?: boolean;
+  status?: UserStatus;
+}
+
+export interface Course {
+  id: string;
+  institutionId?: string;
+  title: string; // e.g., "BSCS", "BBA"
+  code: string;
+}
+
+export interface Subject {
+  id: string;
+  institutionId?: string;
+  courseId: string;
+  title: string; // e.g., "Web Engineering"
+  code: string;  // e.g., "CS-101"
+  semester: string; // e.g., "1st", "2nd", etc.
+}
+
+export interface TimetableEntry {
+  id: string;
+  institutionId?: string;
+  campusId?: string;
+  courseId: string;
+  subjectId: string;
+  teacherId?: string;
+  classroom?: string;
+  day: string; // "Monday", etc.
+  startTime: string; // "09:00"
+  endTime: string;   // "10:00"
+}
+
+export interface LeaveRequest {
+  id: string;
+  institutionId?: string;
+  userId: string;
+  type: 'sick' | 'casual' | 'emergency';
+  startDate: string;
+  endDate: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  appliedOn: string;
+}
+
+export interface AuthLog {
+  id: string;
+  institutionId?: string;
+  userId: string;
+  userName: string;
+  action: 'signup' | 'login';
+  timestamp: string;
+  ip: string;
+  role: Role;
+}
+
+export type VerificationMethod = 'facial_recognition' | 'qr_code' | 'teacher_verification';
+
+export type CheckpointType = 'gate_entry' | 'gate_exit' | 'classroom' | 'lab' | 'library';
+
+export interface AttendanceRecord {
+  id: string;
+  institutionId?: string;
+  campusId?: string;
+  userId: string;
+  date: string; // ISO Date string for the day
+  type: 'gate' | 'gate_exit' | 'class' | 'checkpoint';
+
+  // Gate Entry Specific
+  entryTime?: string; // ISO Timestamp
+  gateName?: string;
+
+  // Campus Exit Specific
+  exitTime?: string; // ISO Timestamp
+  exitGate?: string;
+  exitVerification?: string;
+
+  // Class & Location Specific
+  courseId?: string;
+  subjectId?: string;
+  teacherId?: string;
+  teacherName?: string;
+  classroom?: string;
+  timeSlot?: string;
+  locationName?: string;
+  checkpointType?: CheckpointType;
+  capturedImage?: string;
+  verificationConfidence?: number;
+  verificationMethod?: VerificationMethod;
+
+  checkInTime?: string;
+  checkOutTime?: string;
+  durationMinutes?: number;
+  overtimeMinutes?: number;
+  status: 'present' | 'absent' | 'leave' | 'late' | 'in-class' | 'left-early';
+}
+
+export interface Assignment {
+  id: string;
+  institutionId?: string;
+  teacherId: string;
+  title: string;
+  description: string;
+  type: 'quiz' | 'project';
+  dueDate: string;
+  course: string;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface LiveClass {
+  id: string;
+  institutionId?: string;
+  teacherId: string;
+  title: string;
+  course: string;
+  status: 'pending' | 'approved' | 'active' | 'ended';
+  startedAt?: string;
+  meetLink?: string; // Google Meet URL
+}
+
+export interface Lecture {
+  id: string;
+  institutionId?: string;
+  teacherId: string;
+  title: string;
+  course: string;
+  videoUrl: string; // Link to recording (Drive/YouTube)
+  date: string;
+}
+
+export interface Submission {
+  id: string;
+  institutionId?: string;
+  assignmentId: string;
+  studentId: string;
+  submittedAt: string;
+  status: 'submitted' | 'graded';
+  grade?: string;
+}
+
+export interface Certificate {
+  id: string;
+  institutionId?: string;
+  studentId: string;
+  title: string;
+  issueDate: string;
+  url: string;
+  description?: string;
+}
+
+export interface Payroll {
+  id: string;
+  institutionId?: string;
+  userId: string;
+  amount: number;
+  month: string;
+  status: 'paid' | 'pending';
+  datePaid?: string;
+}
+
+export interface FeeRecord {
+  id: string;
+  institutionId?: string;
+  studentId: string;
+  amount: number;
+  month: string;
+  status: 'paid' | 'pending';
+  datePaid?: string;
+}
+
+export interface InstituteEvent {
+  id: string;
+  institutionId?: string;
+  title: string;
+  date: string;
+  description: string;
+  type: 'holiday' | 'exam' | 'workshop' | 'other';
+}
+
+export interface SystemMessage {
+  id: string;
+  institutionId?: string;
+  senderId: string;
+  receiverRole: Role | 'all';
+  content: string;
+  timestamp: string;
+  type?: 'text' | 'cert_approval';
+  metadata?: any;
+}
+
+export type NotificationChannel = 'in_app' | 'email' | 'sms' | 'whatsapp';
+
+export type AttendanceAlertType =
+  | 'absence'
+  | 'class_absence'
+  | 'early_departure'
+  | 'attendance_report'
+  | 'gate_entry'
+  | 'gate_exit'
+  | 'general';
+
+export interface NotificationChannelToggles {
+  inApp: boolean;
+  email: boolean;
+  sms: boolean;
+  whatsapp: boolean;
+}
+
+export interface WhatsAppBusinessConfig {
+  enabled: boolean;
+  phoneNumberId: string;
+  businessAccountId: string;
+  accessToken: string;
+  templates: {
+    absence: string;
+    class_absence: string;
+    early_departure: string;
+    attendance_report: string;
+  };
+}
+
+export interface AutomatedNotification {
+  id: string;
+  institutionId?: string;
+  userId: string;
+  studentName?: string;
+  recipientPhone: string;
+  recipientEmail?: string;
+  channel?: NotificationChannel;
+  alertType?: AttendanceAlertType;
+  deliveryProvider?: string;
+  message: string;
+  timestamp: string;
+  status: 'sent' | 'delivered' | 'failed';
+}
+
+export interface InstituteSettings {
+  institutionId?: string;
+  paymentNumber: string;
+  absenceCheckTime: string; // "10:30"
+  expectedArrivalTime?: string; // "08:30"
+  lastAbsenceCheckDate: string | null; // "2026-04-08"
+  lastClassAbsenceCheckKey?: string | null;
+  lastFeeNotificationMonth: string | null; // "2026-04"
+  lastCertCheckDate: string | null;
+  lastSemesterCheckDate: string | null;
+  notificationChannels?: NotificationChannelToggles;
+  whatsappConfig?: WhatsAppBusinessConfig;
+}
+
+// --- KNOWLEDGE BASE & RAG AI MODULES ---
+
+export type MaterialCategory =
+  | 'notes'
+  | 'pdf'
+  | 'docx'
+  | 'assignment'
+  | 'course_material'
+  | 'past_paper';
+
+export interface KnowledgeDocument {
+  id: string;
+  institutionId?: string;
+  fileName: string;
+  fileType: string;
+  materialCategory: MaterialCategory;
+  courseId: string;
+  subjectId?: string;
+  uploadedBy: string;
+  uploadedByName: string;
+  uploadDate: string;
+  chunkCount: number;
+  textPreview: string;
+}
+
+export type StudyMode = 'chat' | 'explain' | 'notes' | 'summary' | 'revision' | 'practice';
+
+export interface StudySource {
+  documentId: string;
+  fileName: string;
+  courseId: string;
+  materialCategory: string;
+  snippet: string;
+  score: number;
+}
+
+export interface StudyAssistantMessage {
+  id: string;
+  role: 'user' | 'ai';
+  text: string;
+  mode?: StudyMode;
+  sources?: StudySource[];
+  timestamp: string;
+}
+
+export type ExamType = 'Quiz' | 'Midterm Exam' | 'Final Exam' | 'Practical / Lab' | 'Comprehensive';
+
+export interface ExamPrepPack {
+  importantTopics: string[];
+  revisionNotes: {
+    topic: string;
+    summary: string;
+    keyPoints: string[];
+  }[];
+  studyChecklist: {
+    task: string;
+    priority: 'high' | 'medium' | 'low' | string;
+    estimatedTime: string;
+  }[];
+  practiceMcqs: {
+    question: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  }[];
+  shortQuestions: {
+    question: string;
+    answer: string;
+    marks: number;
+  }[];
+  longQuestions: {
+    question: string;
+    outline: string[];
+    sampleAnswer: string;
+    marks: number;
+  }[];
+  mockPaper: {
+    title: string;
+    duration: string;
+    totalMarks: number;
+    instructions: string[];
+    sections: {
+      sectionTitle: string;
+      marks: number;
+      questions: string[];
+    }[];
+  };
+  flashcards: {
+    front: string;
+    back: string;
+    topic: string;
+  }[];
+}
+
+export interface PriorityTopic {
+  topic: string;
+  reason: string;
+  weightagePercent: number;
+  sampleQuestions: string[];
+}
+
+export interface PastPaperAnalysis {
+  summary: string;
+  questionPatterns: {
+    pattern: string;
+    frequency: string;
+    description: string;
+  }[];
+  importantConcepts: {
+    concept: string;
+    explanation: string;
+    appearanceCount: number;
+  }[];
+  topicWeightage: {
+    topic: string;
+    percentage: number;
+    questionCount: number;
+  }[];
+  highPriorityTopics: PriorityTopic[];
+  mediumPriorityTopics: PriorityTopic[];
+  lowPriorityTopics: PriorityTopic[];
+  recommendedStrategy: string[];
+}
+
+export type QuizQuestionType = 'mcq' | 'true_false' | 'short';
+export type QuizDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface QuizQuestion {
+  id: string;
+  type: QuizQuestionType;
+  question: string;
+  options: string[];
+  correctAnswer: string;
+  explanation: string;
+  sourceFile?: string;
+}
+
+export interface GeneratedQuiz {
+  quizTitle: string;
+  questions: QuizQuestion[];
+}
+
+export interface QuizGradeResult {
+  id: string;
+  userAnswer: string;
+  correctAnswer: string;
+  isCorrect: boolean;
+  score: number;
+  feedback: string;
+  explanation: string;
+}
+
+export interface QuizGradeReport {
+  earnedPoints: number;
+  totalPoints: number;
+  percentage: number;
+  results: QuizGradeResult[];
+}
+
+export interface QuizHistoryRecord {
+  id: string;
+  institutionId?: string;
+  studentId: string;
+  quizTitle: string;
+  subjectTitle: string;
+  difficulty: QuizDifficulty;
+  earnedPoints: number;
+  totalPoints: number;
+  percentage: number;
+  completedAt: string;
+}
+
