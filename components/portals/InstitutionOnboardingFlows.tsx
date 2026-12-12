@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { InstitutionRequest, InstitutionType, SalesInquiry } from '../../types';
 import { PublicTopBar } from './HomePage';
+import { EduOSLogo } from '../EduOSLogo';
 import { ArrowLeft, Building2, CalendarClock, CheckCircle2, Mail } from 'lucide-react';
 
 const INSTITUTION_TYPES: InstitutionType[] = [
@@ -86,13 +87,13 @@ export const RequestInstitutionAccessPage: React.FC<RequestInstitutionAccessPage
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-[#F4F7FA] text-[#0B2239] flex flex-col">
       <PublicTopBar onNavigate={onNavigate} currentPath="/request-access" />
 
       <main className="flex-1 w-full max-w-4xl mx-auto px-6 py-12 space-y-8">
         <button
           onClick={() => onNavigate('/')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B2239] hover:text-[#0D9488]"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Platform Overview
         </button>
@@ -100,57 +101,57 @@ export const RequestInstitutionAccessPage: React.FC<RequestInstitutionAccessPage
         {submittedRef ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 space-y-6">
             <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-teal-50 text-[#0D9488] flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-semibold text-emerald-700">
-                  Verification Request Recorded
+                <p className="text-xs font-semibold text-[#0D9488]">
+                  EduOS Verification Request Recorded
                 </p>
-                <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0B2239] tracking-tight">
                   {submittedRef.institutionName} is Queued for Platform Review
                 </h1>
                 <p className="text-sm text-slate-600 leading-relaxed pt-1">
                   Tenants are never auto-provisioned. Your charter reference{' '}
-                  <span className="font-mono font-semibold text-slate-900">
+                  <span className="font-mono font-semibold text-[#0B2239]">
                     {submittedRef.accreditationRef}
                   </span>{' '}
                   and domain{' '}
-                  <span className="font-mono font-semibold text-slate-900">
+                  <span className="font-mono font-semibold text-[#0B2239]">
                     {submittedRef.officialDomain}
                   </span>{' '}
-                  have been routed to the Platform Super Admin for manual verification.
+                  have been routed to the EduOS Platform Super Admin for manual verification.
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-5 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-xs">
               <div>
                 <p className="text-slate-500">Request Tracking ID</p>
-                <p className="font-mono font-bold text-slate-900 mt-1">{submittedRef.id}</p>
+                <p className="font-mono font-bold text-[#0B2239] mt-1">{submittedRef.id}</p>
               </div>
               <div>
                 <p className="text-slate-500">Current Governance State</p>
-                <p className="font-semibold text-amber-700 mt-1">
+                <p className="font-semibold text-[#0D9488] mt-1">
                   Pending Platform Super Admin Approval
                 </p>
               </div>
               <div>
                 <p className="text-slate-500">Designated University Admin</p>
-                <p className="font-semibold text-slate-900 mt-1">{submittedRef.adminEmail}</p>
+                <p className="font-semibold text-[#0B2239] mt-1">{submittedRef.adminEmail}</p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 onClick={() => onNavigate('/')}
-                className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold"
+                className="px-5 py-2.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-xs font-semibold"
               >
                 Return to Homepage
               </button>
               <button
                 onClick={() => onNavigate('/book-demo')}
-                className="px-5 py-2.5 border border-slate-200 hover:border-slate-400 text-slate-800 rounded-xl text-xs font-semibold"
+                className="px-5 py-2.5 border border-slate-200 hover:border-[#0D9488] text-[#0B2239] rounded-xl text-xs font-semibold"
               >
                 Book Guided Implementation Demo
               </button>
@@ -158,18 +159,21 @@ export const RequestInstitutionAccessPage: React.FC<RequestInstitutionAccessPage
           </div>
         ) : (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 space-y-8">
-            <div className="flex items-start gap-4 border-b border-slate-100 pb-6">
-              <div className="w-12 h-12 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
-                <Building2 className="w-6 h-6" />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-6">
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-xl bg-[#0B2239] text-white flex items-center justify-center shrink-0">
+                  <Building2 className="w-6 h-6 text-teal-300" />
+                </div>
+                <div>
+                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0B2239] tracking-tight">
+                    Request Institution Access
+                  </h1>
+                  <p className="text-sm text-slate-600 mt-1 leading-relaxed">
+                    Submit institutional accreditation details for EduOS Platform Super Admin verification. Once approved, your University Admin portal is provisioned so your registrar can issue Student, Teacher, Staff, and Parent credentials.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-                  Request Institution Access
-                </h1>
-                <p className="text-sm text-slate-600 mt-1 leading-relaxed">
-                  Submit institutional accreditation details for Platform Super Admin verification. Once approved, your University Admin portal is provisioned so your registrar can issue Student, Teacher, and Staff credentials.
-                </p>
-              </div>
+              <EduOSLogo variant="compact" className="shrink-0" />
             </div>
 
             {error && (
@@ -379,7 +383,7 @@ export const RequestInstitutionAccessPage: React.FC<RequestInstitutionAccessPage
                 </p>
                 <button
                   type="submit"
-                  className="px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="px-6 py-3 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-sm font-semibold transition-colors whitespace-nowrap"
                 >
                   Submit Verification Request
                 </button>
@@ -442,7 +446,7 @@ export const CommercialInquiryPage: React.FC<CommercialInquiryPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-[#F4F7FA] text-[#0B2239] flex flex-col">
       <PublicTopBar
         onNavigate={onNavigate}
         currentPath={isDemo ? '/book-demo' : '/contact-sales'}
@@ -451,7 +455,7 @@ export const CommercialInquiryPage: React.FC<CommercialInquiryPageProps> = ({
       <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-12 space-y-8">
         <button
           onClick={() => onNavigate('/')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B2239] hover:text-[#0D9488]"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Homepage
         </button>
@@ -459,19 +463,19 @@ export const CommercialInquiryPage: React.FC<CommercialInquiryPageProps> = ({
         {submitted ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 space-y-6">
             <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-teal-50 text-[#0D9488] flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-sky-700">
-                  {isDemo ? 'Demo Request Logged' : 'Enterprise Sales Inquiry Logged'}
+                <p className="text-xs font-semibold text-[#0D9488]">
+                  {isDemo ? 'EduOS Demo Request Logged' : 'EduOS Enterprise Sales Inquiry Logged'}
                 </p>
-                <h1 className="font-display text-2xl font-extrabold text-slate-900 mt-1">
+                <h1 className="font-display text-2xl font-extrabold text-[#0B2239] mt-1">
                   Thank you, {submitted.fullName}
                 </h1>
                 <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                  Our institutional onboarding specialists have received your inquiry for{' '}
-                  <span className="font-semibold text-slate-900">{submitted.institutionName}</span>{' '}
+                  Our EduOS institutional onboarding specialists have received your inquiry for{' '}
+                  <span className="font-semibold text-[#0B2239]">{submitted.institutionName}</span>{' '}
                   and will follow up at <span className="font-mono">{submitted.workEmail}</span>.
                 </p>
               </div>
@@ -480,7 +484,7 @@ export const CommercialInquiryPage: React.FC<CommercialInquiryPageProps> = ({
             <div className="flex flex-wrap gap-3">
               <button
                 onClick={() => onNavigate('/request-access')}
-                className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold"
+                className="px-5 py-2.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-xs font-semibold"
               >
                 Submit Institution Verification Request
               </button>
@@ -494,20 +498,23 @@ export const CommercialInquiryPage: React.FC<CommercialInquiryPageProps> = ({
           </div>
         ) : (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 space-y-6">
-            <div className="flex items-start gap-4 border-b border-slate-100 pb-6">
-              <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-900 flex items-center justify-center shrink-0">
-                {isDemo ? <CalendarClock className="w-6 h-6" /> : <Mail className="w-6 h-6" />}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-6">
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-xl bg-[#0B2239] text-white flex items-center justify-center shrink-0">
+                  {isDemo ? <CalendarClock className="w-6 h-6 text-teal-300" /> : <Mail className="w-6 h-6 text-teal-300" />}
+                </div>
+                <div>
+                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0B2239] tracking-tight">
+                    {isDemo ? 'Book an Institutional Demo' : 'Contact Enterprise Sales'}
+                  </h1>
+                  <p className="text-sm text-slate-600 mt-1 leading-relaxed">
+                    {isDemo
+                      ? 'Schedule a live walkthrough of EduOS multi-campus governance, Classroom Snap biometrics, and RAG curriculum intelligence.'
+                      : 'Discuss annual EduOS institutional licensing, dedicated campus deployments, and SLA onboarding with our solutions team.'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-                  {isDemo ? 'Book an Institutional Demo' : 'Contact Enterprise Sales'}
-                </h1>
-                <p className="text-sm text-slate-600 mt-1 leading-relaxed">
-                  {isDemo
-                    ? 'Schedule a live walkthrough of multi-campus governance, Classroom Snap biometrics, and RAG curriculum intelligence.'
-                    : 'Discuss annual institutional licensing, dedicated campus deployments, and SLA onboarding with our solutions team.'}
-                </p>
-              </div>
+              <EduOSLogo variant="compact" className="shrink-0" />
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -634,13 +641,13 @@ export const CommercialInquiryPage: React.FC<CommercialInquiryPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('/request-access')}
-                  className="text-xs font-semibold text-sky-700 hover:underline"
+                  className="text-xs font-semibold text-[#0D9488] hover:underline"
                 >
                   Ready to verify accreditation? Request Institution Access
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="px-6 py-3 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-sm font-semibold transition-colors whitespace-nowrap"
                 >
                   {isDemo ? 'Schedule Live Demo' : 'Send Sales Inquiry'}
                 </button>

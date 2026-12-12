@@ -17,6 +17,22 @@ export interface Campus {
   city: string;
 }
 
+export interface Faculty {
+  id: string;
+  name: string;
+  code: string;
+  campusId?: string;
+  deanName?: string;
+}
+
+export interface Department {
+  id: string;
+  facultyId: string;
+  name: string;
+  code: string;
+  headName?: string;
+}
+
 export interface Institution {
   id: string;
   name: string;
@@ -26,6 +42,8 @@ export interface Institution {
   officialDomain?: string;
   status?: InstitutionStatus;
   campuses: Campus[];
+  faculties?: Faculty[];
+  departments?: Department[];
 }
 
 export interface InstitutionRequest {
@@ -101,22 +119,35 @@ export interface User {
   lastIp?: string;
   profileComplete?: boolean;
   status?: UserStatus;
+  facultyId?: string;
+  departmentId?: string;
+  linkedStudentIds?: string[];
 }
 
 export interface Course {
   id: string;
   institutionId?: string;
+  facultyId?: string;
+  departmentId?: string;
+  programLevel?: string;
+  semesters?: string[];
   title: string; // e.g., "BSCS", "BBA"
   code: string;
+  googleClassroomId?: string;
+  googleClassroomName?: string;
+  googleClassroomLink?: string;
+  syllabusOutline?: string;
 }
 
 export interface Subject {
   id: string;
   institutionId?: string;
+  departmentId?: string;
   courseId: string;
   title: string; // e.g., "Web Engineering"
   code: string;  // e.g., "CS-101"
   semester: string; // e.g., "1st", "2nd", etc.
+  courseOutline?: string;
 }
 
 export interface TimetableEntry {
@@ -208,15 +239,34 @@ export interface Assignment {
   status: 'pending' | 'approved' | 'rejected';
 }
 
+export type OnlineSessionKind =
+  | 'online_class'
+  | 'virtual_lecture'
+  | 'department_meeting'
+  | 'seminar'
+  | 'workshop';
+
 export interface LiveClass {
   id: string;
   institutionId?: string;
+  campusId?: string;
+  departmentId?: string;
+  subjectId?: string;
   teacherId: string;
+  teacherName?: string;
   title: string;
   course: string;
+  sessionKind?: OnlineSessionKind;
+  scheduledDate?: string;
+  startTime?: string;
+  endTime?: string;
   status: 'pending' | 'approved' | 'active' | 'ended';
   startedAt?: string;
   meetLink?: string; // Google Meet URL
+  recordingUrl?: string;
+  googleMeetSpaceName?: string;
+  googleCalendarEventId?: string;
+  attendanceSessionEnabled?: boolean;
 }
 
 export interface Lecture {
@@ -269,13 +319,35 @@ export interface FeeRecord {
   datePaid?: string;
 }
 
+export type AcademicEventType =
+  | 'public_holiday'
+  | 'national_holiday'
+  | 'university_closure'
+  | 'exam_week'
+  | 'convocation'
+  | 'festival'
+  | 'admissions'
+  | 'department_event'
+  | 'holiday'
+  | 'exam'
+  | 'workshop'
+  | 'other';
+
 export interface InstituteEvent {
   id: string;
   institutionId?: string;
+  campusId?: string;
+  facultyId?: string;
+  departmentId?: string;
   title: string;
   date: string;
+  endDate?: string;
   description: string;
-  type: 'holiday' | 'exam' | 'workshop' | 'other';
+  type: AcademicEventType;
+  blocksAttendance?: boolean;
+  googleCalendarEventId?: string;
+  syncedToGoogle?: boolean;
+  createdBy?: string;
 }
 
 export interface SystemMessage {
@@ -335,6 +407,37 @@ export interface AutomatedNotification {
   status: 'sent' | 'delivered' | 'failed';
 }
 
+export type SheetsSyncFrequency = 'manual' | 'hourly' | 'daily';
+
+export type SheetsReportTemplate =
+  | 'attendance_full'
+  | 'student_records'
+  | 'academic_reports'
+  | 'grade_sheets'
+  | 'daily_analytics';
+
+export interface WorkspaceSyncLog {
+  id: string;
+  service: 'sheets' | 'calendar' | 'chat' | 'tasks' | 'classroom' | 'meet';
+  summary: string;
+  timestamp: string;
+  status: 'synced' | 'queued' | 'error';
+  externalUrl?: string;
+}
+
+export interface GoogleWorkspaceTenantConfig {
+  connectedEmail?: string;
+  sheetsSpreadsheetId?: string;
+  sheetsSpreadsheetUrl?: string;
+  sheetsSyncFrequency: SheetsSyncFrequency;
+  sheetsTemplate: SheetsReportTemplate;
+  sheetsAutoSyncEnabled: boolean;
+  calendarId: string;
+  defaultTaskListId: string;
+  lastSyncedAt?: string;
+  syncLogs: WorkspaceSyncLog[];
+}
+
 export interface InstituteSettings {
   institutionId?: string;
   paymentNumber: string;
@@ -347,6 +450,7 @@ export interface InstituteSettings {
   lastSemesterCheckDate: string | null;
   notificationChannels?: NotificationChannelToggles;
   whatsappConfig?: WhatsAppBusinessConfig;
+  googleWorkspace?: GoogleWorkspaceTenantConfig;
 }
 
 // --- KNOWLEDGE BASE & RAG AI MODULES ---
@@ -519,5 +623,112 @@ export interface QuizHistoryRecord {
   totalPoints: number;
   percentage: number;
   completedAt: string;
+}
+
+// --- EDUOS GOOGLE WORKSPACE & COMMUNICATION MODELS ---
+
+export type UniversityChatChannelType =
+  | 'direct'
+  | 'department'
+  | 'faculty'
+  | 'class_group'
+  | 'announcement'
+  | 'academic_group';
+
+export interface UniversityChatAttachment {
+  id: string;
+  name: string;
+  fileType: 'image' | 'document' | 'file';
+  dataUrlOrLink: string;
+  sizeLabel?: string;
+}
+
+export interface UniversityChatChannel {
+  id: string;
+  institutionId: string;
+  name: string;
+  type: UniversityChatChannelType;
+  courseId?: string;
+  departmentId?: string;
+  facultyId?: string;
+  description?: string;
+  googleChatSpaceName?: string;
+}
+
+export interface UniversityChatMessage {
+  id: string;
+  institutionId: string;
+  channelId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: Role;
+  text: string;
+  attachments?: UniversityChatAttachment[];
+  timestamp: string;
+  syncedToGoogleChat?: boolean;
+}
+
+export type AcademicTaskCategory =
+  | 'assignment'
+  | 'homework'
+  | 'quiz'
+  | 'assessment'
+  | 'project'
+  | 'lab_task';
+
+export interface AcademicTask {
+  id: string;
+  institutionId: string;
+  courseId: string;
+  subjectId?: string;
+  departmentId?: string;
+  teacherId: string;
+  teacherName: string;
+  title: string;
+  description: string;
+  category: AcademicTaskCategory;
+  dueDate: string; // YYYY-MM-DD
+  maxMarks?: number;
+  statusByStudent: Record<string, 'pending' | 'in_progress' | 'completed'>;
+  googleTaskId?: string;
+  googleTaskListId?: string;
+  createdAt: string;
+}
+
+export interface ClassroomAnnouncement {
+  id: string;
+  institutionId: string;
+  courseId: string;
+  authorName: string;
+  authorRole: Role;
+  text: string;
+  createdAt: string;
+  googleClassroomId?: string;
+}
+
+export interface ClassroomMaterialItem {
+  id: string;
+  institutionId: string;
+  courseId: string;
+  subjectId?: string;
+  title: string;
+  description: string;
+  topic?: string;
+  linkUrl?: string;
+  attachmentType: 'notes' | 'slides' | 'lab' | 'link' | 'assignment';
+  postedBy: string;
+  postedAt: string;
+  googleMaterialId?: string;
+}
+
+export interface ClassroomGradeEntry {
+  id: string;
+  institutionId: string;
+  courseId: string;
+  studentId: string;
+  taskTitle: string;
+  score: number;
+  maxScore: number;
+  gradedAt: string;
 }
 

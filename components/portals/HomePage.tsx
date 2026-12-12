@@ -2,13 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Institution } from '../../types';
 import { PortalAccessGrid, PortalRoute } from './PortalCards';
 import { CampusGlobeCanvas } from './CampusGlobeCanvas';
+import { EduOSLogo } from '../EduOSLogo';
 import {
   ArrowRight,
   Building2,
-  GraduationCap,
-  BookOpenCheck,
-  Briefcase,
-  ShieldCheck,
   Sparkles,
   FileSearch,
   ClipboardCheck,
@@ -44,54 +41,65 @@ export const PublicTopBar: React.FC<PublicTopBarProps> = ({
     <header
       className={`w-full sticky top-0 z-40 border-b transition-colors ${
         darkHero
-          ? 'bg-[#060913]/90 backdrop-blur border-slate-800 text-white'
-          : 'bg-white/95 backdrop-blur border-slate-200 text-slate-900'
+          ? 'bg-[#0B2239]/95 backdrop-blur border-[#163A5E] text-white'
+          : 'bg-white/95 backdrop-blur border-slate-200 text-[#0B2239]'
       }`}
     >
       <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Brand Title */}
+        {/* Zone 1: Official EduOS Logo Brand Lockup */}
         <button
           onClick={() => onNavigate('/')}
-          className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0"
+          className="shrink-0 focus:outline-none"
+          aria-label="EduOS Home"
         >
-          Orasoft Cloud
+          <EduOSLogo variant="compact" darkSurface={darkHero} />
         </button>
 
         {/* Zone 2: Concise single-line section navigation links */}
         <nav
           className={`hidden md:flex items-center gap-7 text-sm font-medium ${
-            darkHero ? 'text-slate-300' : 'text-slate-600'
+            darkHero ? 'text-slate-200' : 'text-slate-600'
           }`}
         >
           <button
             onClick={() => scrollToSection('overview')}
-            className="hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            className={`hover:underline underline-offset-4 whitespace-nowrap shrink-0 ${
+              darkHero ? 'hover:text-teal-300' : 'hover:text-[#0B2239]'
+            }`}
           >
             Platform
           </button>
           <button
             onClick={() => scrollToSection('roles')}
-            className="hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            className={`hover:underline underline-offset-4 whitespace-nowrap shrink-0 ${
+              darkHero ? 'hover:text-teal-300' : 'hover:text-[#0B2239]'
+            }`}
           >
-            Experiences
+            Portals
           </button>
           <button
             onClick={() => scrollToSection('ai-platform')}
-            className="hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            className={`hover:underline underline-offset-4 whitespace-nowrap shrink-0 ${
+              darkHero ? 'hover:text-teal-300' : 'hover:text-[#0B2239]'
+            }`}
           >
             AI Suite
           </button>
           <button
             onClick={() => scrollToSection('multi-campus')}
-            className="hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            className={`hover:underline underline-offset-4 whitespace-nowrap shrink-0 ${
+              darkHero ? 'hover:text-teal-300' : 'hover:text-[#0B2239]'
+            }`}
           >
             Multi-Campus
           </button>
           <button
-            onClick={() => scrollToSection('portals')}
-            className="hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            onClick={() => onNavigate('/request-access')}
+            className={`hover:underline underline-offset-4 whitespace-nowrap shrink-0 ${
+              darkHero ? 'hover:text-teal-300' : 'hover:text-[#0B2239]'
+            }`}
           >
-            Portals
+            Onboarding
           </button>
         </nav>
 
@@ -101,8 +109,8 @@ export const PublicTopBar: React.FC<PublicTopBarProps> = ({
             onClick={() => onNavigate('/portals')}
             className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               darkHero
-                ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
-                : 'bg-slate-900 hover:bg-slate-800 text-white'
+                ? 'bg-[#0D9488] hover:bg-[#14B8A6] text-white'
+                : 'bg-[#0B2239] hover:bg-[#13406C] text-white'
             }`}
           >
             Portal Login
@@ -205,13 +213,13 @@ const ROLE_EXPERIENCES: RolePreviewSpec[] = [
   {
     id: 'student',
     route: '/student',
-    title: 'Student Experience',
-    tagline: 'Focused academic workspace paired with RAG-grounded AI tutoring and exam prep.',
-    surfaceClass: 'bg-[#F4F7FB] text-slate-900 border-indigo-200',
-    accentLabel: 'text-indigo-700',
-    sidebarLabel: 'Academic Rail',
+    title: 'Student Portal',
+    tagline: 'Focused academic workspace paired with RAG-grounded AI tutoring and exam preparation.',
+    surfaceClass: 'bg-[#F4F7FA] text-[#0B2239] border-slate-200',
+    accentLabel: 'text-[#0D9488]',
+    sidebarLabel: 'Academic Rail · EduOS Student',
     navItems: ['Dashboard', 'My Attendance', 'Timetable', 'AI Study Assistant', 'Exam Preparation'],
-    headline: 'Good to see you — Fall Semester Overview',
+    headline: 'Fall Semester Overview',
     kpis: [
       { label: 'Attendance %', value: '96%' },
       { label: 'Upcoming Classes', value: '4' },
@@ -226,11 +234,11 @@ const ROLE_EXPERIENCES: RolePreviewSpec[] = [
   {
     id: 'teacher',
     route: '/teacher',
-    title: 'Teacher Experience',
+    title: 'Teacher Portal',
     tagline: 'Studio toolbar workflow built for Classroom Snap attendance and course authoring.',
-    surfaceClass: 'bg-stone-100 text-zinc-900 border-zinc-300',
-    accentLabel: 'text-orange-600',
-    sidebarLabel: 'Faculty Header Ribbon',
+    surfaceClass: 'bg-white text-[#0B2239] border-slate-200',
+    accentLabel: 'text-[#0D9488]',
+    sidebarLabel: 'Faculty Header Ribbon · EduOS Teacher',
     navItems: ['Classroom Studio', 'Take Attendance', 'Facial Recognition', 'Knowledge Base', 'Reports'],
     headline: 'Classroom Command Center',
     kpis: [
@@ -247,11 +255,11 @@ const ROLE_EXPERIENCES: RolePreviewSpec[] = [
   {
     id: 'staff',
     route: '/staff',
-    title: 'Staff Experience',
+    title: 'Staff Portal',
     tagline: 'Administrative registry workspace for gate operations, leave triage, and transcripts.',
-    surfaceClass: 'bg-slate-100 text-slate-900 border-emerald-200',
-    accentLabel: 'text-emerald-700',
-    sidebarLabel: 'Office Operations Desk',
+    surfaceClass: 'bg-[#F4F7FA] text-[#0B2239] border-slate-200',
+    accentLabel: 'text-[#0D9488]',
+    sidebarLabel: 'Office Operations Desk · EduOS Staff',
     navItems: ['Student Records', 'Leave Records', 'Gate Scanner', 'Documents', 'Attendance Reports'],
     headline: 'Office Administration Overview',
     kpis: [
@@ -268,33 +276,33 @@ const ROLE_EXPERIENCES: RolePreviewSpec[] = [
   {
     id: 'parent',
     route: '/parent',
-    title: 'Parent Experience',
-    tagline: 'Read-only safety monitor for gate entry/exit timestamps, last seen location, and alerts.',
-    surfaceClass: 'bg-[#FAF9F6] text-stone-900 border-teal-200',
-    accentLabel: 'text-teal-700',
-    sidebarLabel: 'Family Transparency Rail',
-    navItems: ['Overview', 'Gate Entry & Exit', 'Class Attendance', 'Parent Alerts', 'Academic Summary'],
-    headline: 'Daily Attendance Intelligence & Safety Monitor',
+    title: 'Parent Portal',
+    tagline: 'Read-only family transparency monitor for gate entry/exit timestamps, academics, and alerts.',
+    surfaceClass: 'bg-white text-[#0B2239] border-slate-200',
+    accentLabel: 'text-[#0D9488]',
+    sidebarLabel: 'Family Transparency Rail · EduOS Parent',
+    navItems: ['Dashboard', 'Attendance & Gates', 'Academic Progress', 'Notifications', 'Parent Profile'],
+    headline: 'Daily Attendance Intelligence & Academic Monitor',
     kpis: [
       { label: 'Gate Arrival', value: '08:03' },
       { label: 'Classes Attended', value: '3/3' },
       { label: 'Overall Rate', value: '96%' },
     ],
-    panelTitle: 'Last Seen Location & WhatsApp Parent Alerts',
+    panelTitle: 'Last Seen Location & Parent Alerts',
     rows: [
       { primary: 'Last Seen: Room CS-204 · Database Systems', secondary: '97.4% Verified' },
-      { primary: 'Campus Entry · Main Entrance Gate', secondary: 'WhatsApp Delivered' },
+      { primary: 'Campus Entry · Main Entrance Gate', secondary: 'WhatsApp & Email Delivered' },
     ],
   },
   {
     id: 'admin',
     route: '/admin',
-    title: 'University Admin Experience',
-    tagline: 'Executive control center for provisioning campus accounts, departments, billing, and compliance.',
-    surfaceClass: 'bg-slate-950 text-slate-100 border-slate-800',
-    accentLabel: 'text-amber-400',
-    sidebarLabel: 'Executive Control Rail',
-    navItems: ['Dashboard', 'Attendance Intelligence', 'Departments', 'User Management', 'WhatsApp Alerts'],
+    title: 'University Admin Portal',
+    tagline: 'Executive control center for provisioning campus accounts, departments, analytics, and compliance.',
+    surfaceClass: 'bg-[#0B2239] text-white border-[#163A5E]',
+    accentLabel: 'text-teal-300',
+    sidebarLabel: 'Executive Control Rail · EduOS Admin',
+    navItems: ['Dashboard', 'Attendance Intelligence', 'Departments', 'User Management', 'Reports & PDF'],
     headline: 'Institution Control Center',
     kpis: [
       { label: 'Total Users', value: '4,820' },
@@ -304,7 +312,7 @@ const ROLE_EXPERIENCES: RolePreviewSpec[] = [
     panelTitle: 'Multi-Campus Governance & Attendance Intelligence',
     rows: [
       { primary: 'Campus A · Flagship Hub', secondary: '100% Biometric Sync' },
-      { primary: 'WhatsApp Business Cloud Alerts', secondary: 'Active · Instant Relay' },
+      { primary: 'WhatsApp & Email Cloud Alerts', secondary: 'Active · Instant Relay' },
     ],
   },
 ];
@@ -426,21 +434,21 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
     institutions.find((i) => i.id === selectedCampusInstId) || institutions[0];
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-white text-[#0B2239] flex flex-col">
       <PublicTopBar onNavigate={onNavigate} currentPath="/" darkHero={true} />
 
       {/* ==================== SECTION 1: CINEMATIC HERO ==================== */}
-      <section className="relative bg-[#060913] text-white min-h-[calc(100vh-4rem)] flex items-center overflow-hidden border-b border-slate-800">
-        {/* Subtle Architectural Grid & Radial Atmosphere */}
+      <section className="relative bg-[#0B2239] text-white min-h-[calc(100vh-4rem)] flex items-center overflow-hidden border-b border-[#163A5E]">
+        {/* Subtle Architectural Grid & Radial Teal/Navy Atmosphere */}
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 72% 45%, rgba(30, 64, 175, 0.24), transparent 55%), radial-gradient(circle at 20% 25%, rgba(14, 165, 233, 0.12), transparent 45%)',
+              'radial-gradient(circle at 72% 45%, rgba(13, 148, 136, 0.22), transparent 55%), radial-gradient(circle at 18% 22%, rgba(22, 83, 135, 0.36), transparent 48%)',
           }}
         />
         <div
-          className="absolute inset-0 pointer-events-none opacity-[0.07]"
+          className="absolute inset-0 pointer-events-none opacity-[0.06]"
           style={{
             backgroundImage:
               'linear-gradient(to right, #94a3b8 1px, transparent 1px), linear-gradient(to bottom, #94a3b8 1px, transparent 1px)',
@@ -448,55 +456,64 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
           }}
         />
 
-        <div className="relative z-10 max-w-7xl mx-auto px-6 py-16 lg:py-20 w-full grid grid-cols-1 lg:grid-cols-12 items-center gap-12">
-          <div className="lg:col-span-6 space-y-8">
-            <div className="text-xs font-semibold text-sky-400 tracking-wide">
-              Multi-Tenant Campus Operating System
+        <div className="relative z-10 max-w-7xl mx-auto px-6 py-14 lg:py-20 w-full grid grid-cols-1 lg:grid-cols-12 items-center gap-12">
+          <div className="lg:col-span-6 space-y-7">
+            <EduOSLogo
+              variant="hero"
+              subtitle="AI-Powered Education OS"
+            />
+
+            <div className="space-y-4">
+              <p className="text-xs font-semibold text-teal-300 tracking-wide">
+                EduOS · AI-Powered Education OS
+              </p>
+
+              <h1
+                className="font-display font-extrabold tracking-tight leading-[1.06] text-white"
+                style={{ fontSize: 'clamp(2.5rem, 4.5vw, 4.1rem)', textWrap: 'balance' }}
+              >
+                One Platform for Every Campus.
+              </h1>
+
+              <p className="text-lg sm:text-xl text-slate-200 leading-relaxed max-w-xl">
+                Manage students, faculty, attendance, academics, parent engagement, and AI-powered learning from a single operating system.
+              </p>
             </div>
 
-            <h1
-              className="font-display font-extrabold tracking-tight leading-[1.06] text-white"
-              style={{ fontSize: 'clamp(2.5rem, 4.5vw, 4.25rem)', textWrap: 'balance' }}
-            >
-              One Platform for Every Campus.
-            </h1>
-
-            <p className="text-lg sm:text-xl text-slate-300 leading-relaxed max-w-xl">
-              Attendance, Academic Management, AI Learning Assistance, and Institutional Operations powered by one unified platform.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 onClick={() => onNavigate('/request-access')}
-                className="px-6 py-3.5 bg-sky-500 hover:bg-sky-400 text-slate-950 rounded-xl text-sm font-bold flex items-center gap-2 transition-colors whitespace-nowrap"
+                className="px-6 py-3.5 bg-[#0D9488] hover:bg-[#14B8A6] text-white rounded-xl text-sm font-bold flex items-center gap-2 transition-colors whitespace-nowrap"
               >
                 <span>Request Institution Access</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
                 onClick={() => onNavigate('/book-demo')}
-                className="px-5 py-3.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white rounded-xl text-sm font-semibold transition-colors whitespace-nowrap"
+                className="px-5 py-3.5 bg-[#123354] hover:bg-[#18436D] border border-[#24527E] text-white rounded-xl text-sm font-semibold transition-colors whitespace-nowrap"
               >
                 Book Demo
               </button>
               <button
                 onClick={() => onNavigate('/contact-sales')}
-                className="px-4 py-3.5 text-sm font-semibold text-slate-300 hover:text-white transition-colors whitespace-nowrap"
+                className="px-4 py-3.5 text-sm font-semibold text-teal-200 hover:text-white transition-colors whitespace-nowrap"
               >
                 Contact Sales
               </button>
             </div>
 
-            <div className="pt-6 border-t border-slate-800/80 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-400">
-              <span>Public Universities</span>
-              <span aria-hidden="true">·</span>
-              <span>Private Universities</span>
+            <div className="pt-5 border-t border-[#1A3F63] flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-300">
+              <span>Universities</span>
               <span aria-hidden="true">·</span>
               <span>Affiliated Colleges</span>
+              <span aria-hidden="true">·</span>
+              <span>Private Universities</span>
               <span aria-hidden="true">·</span>
               <span>Institutes</span>
               <span aria-hidden="true">·</span>
               <span>Training Centers</span>
+              <span aria-hidden="true">·</span>
+              <span>Future Education Organizations</span>
             </div>
           </div>
 
@@ -507,43 +524,43 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
       </section>
 
       {/* ==================== SECTION 2: TRUST / SCALE ==================== */}
-      <section ref={statsRef} className="bg-slate-50 border-b border-slate-200 py-16">
+      <section ref={statsRef} className="bg-[#F4F7FA] border-b border-slate-200 py-16">
         <div className="max-w-7xl mx-auto px-6">
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
             <div className="py-4 sm:py-0 sm:pr-6">
               <p className="text-xs font-medium text-slate-500">Universities</p>
-              <p className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 font-mono tabular-nums mt-2">
+              <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B2239] font-mono tabular-nums mt-2">
                 {uniCount}+
               </p>
               <p className="text-xs text-slate-500 mt-1">Public & private tenants</p>
             </div>
             <div className="py-4 sm:py-0 sm:px-6">
               <p className="text-xs font-medium text-slate-500">Institutes</p>
-              <p className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 font-mono tabular-nums mt-2">
+              <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B2239] font-mono tabular-nums mt-2">
                 {instCount}+
               </p>
               <p className="text-xs text-slate-500 mt-1">Colleges & training centers</p>
             </div>
             <div className="py-4 sm:py-0 sm:px-6">
               <p className="text-xs font-medium text-slate-500">Students</p>
-              <p className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 font-mono tabular-nums mt-2">
+              <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B2239] font-mono tabular-nums mt-2">
                 {(stuCount / 1000).toFixed(2)}M+
               </p>
               <p className="text-xs text-slate-500 mt-1">Enrolled learner portals</p>
             </div>
             <div className="py-4 sm:py-0 sm:px-6">
               <p className="text-xs font-medium text-slate-500">Faculty</p>
-              <p className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 font-mono tabular-nums mt-2">
+              <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B2239] font-mono tabular-nums mt-2">
                 {facCount}K+
               </p>
               <p className="text-xs text-slate-500 mt-1">Instructors & researchers</p>
             </div>
             <div className="py-4 sm:py-0 sm:pl-6 col-span-2 sm:col-span-1">
-              <p className="text-xs font-medium text-slate-500">Attendance Records</p>
-              <p className="font-display text-3xl sm:text-4xl font-extrabold text-sky-700 font-mono tabular-nums mt-2">
+              <p className="text-xs font-medium text-slate-500">Academic & Gate Logs</p>
+              <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#0D9488] font-mono tabular-nums mt-2">
                 {attCount}M+
               </p>
-              <p className="text-xs text-slate-500 mt-1">Verified biometric logs</p>
+              <p className="text-xs text-slate-500 mt-1">Verified campus records</p>
             </div>
           </div>
         </div>
@@ -553,15 +570,15 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
       <section id="overview" className="py-24 bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-6 space-y-14">
           <div className="max-w-2xl space-y-3">
-            <p className="text-xs font-semibold text-sky-700">Platform Architecture</p>
+            <p className="text-xs font-semibold text-[#0D9488]">EduOS Operating Architecture</p>
             <h2
-              className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight"
+              className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B2239] tracking-tight"
               style={{ textWrap: 'balance' }}
             >
               Connected Institutional Hierarchy from Governance to AI Learning
             </h2>
             <p className="text-base text-slate-600 leading-relaxed">
-              Every organization operates within an isolated tenant stack connecting university administration directly to departments, faculty instruction, student records, and RAG-grounded study intelligence.
+              Every organization operates within an isolated EduOS tenant stack connecting university administration directly to departments, faculty instruction, student records, parent engagement, and RAG-grounded study intelligence.
             </p>
           </div>
 
@@ -577,14 +594,14 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
                       onMouseEnter={() => setActiveTierId(tier.id)}
                       className={`w-full text-left p-5 rounded-xl border transition-all flex items-center justify-between gap-4 ${
                         selected
-                          ? 'bg-slate-950 text-white border-slate-950 shadow-sm'
-                          : 'bg-white text-slate-900 border-slate-200 hover:border-slate-400'
+                          ? 'bg-[#0B2239] text-white border-[#0B2239] shadow-sm'
+                          : 'bg-white text-[#0B2239] border-slate-200 hover:border-[#0D9488]'
                       }`}
                     >
                       <div className="flex items-center gap-4 min-w-0">
                         <span
                           className={`font-mono text-xs font-bold tabular-nums w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                            selected ? 'bg-sky-500 text-slate-950' : 'bg-slate-100 text-slate-600'
+                            selected ? 'bg-[#0D9488] text-white' : 'bg-[#F4F7FA] text-[#0B2239]'
                           }`}
                         >
                           0{index + 1}
@@ -598,7 +615,7 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
                       </div>
                       <ChevronRight
                         className={`w-4 h-4 shrink-0 transition-transform ${
-                          selected ? 'text-sky-400 translate-x-0.5' : 'text-slate-400'
+                          selected ? 'text-teal-300 translate-x-0.5' : 'text-slate-400'
                         }`}
                       />
                     </button>
@@ -607,7 +624,7 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
                       <div className="h-7 flex items-center pl-8" aria-hidden="true">
                         <svg width="24" height="28" viewBox="0 0 24 28" className="overflow-visible">
                           <line x1="12" y1="0" x2="12" y2="28" stroke="#CBD5E1" strokeWidth="1.5" />
-                          <circle cx="12" cy="14" r="3" fill="#0284C7">
+                          <circle cx="12" cy="14" r="3" fill="#0D9488">
                             <animate
                               attributeName="cy"
                               values="2;26"
@@ -632,11 +649,11 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
             </div>
 
             {/* Live Stage Readout */}
-            <div className="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-2xl p-8 space-y-6 lg:sticky lg:top-24">
-              <div className="text-xs font-mono font-semibold text-sky-700">
+            <div className="lg:col-span-5 bg-[#F4F7FA] border border-slate-200 rounded-2xl p-8 space-y-6 lg:sticky lg:top-24">
+              <div className="text-xs font-mono font-semibold text-[#0D9488]">
                 Active Layer · {activeTier.title}
               </div>
-              <h3 className="font-display text-2xl font-extrabold text-slate-900 tracking-tight">
+              <h3 className="font-display text-2xl font-extrabold text-[#0B2239] tracking-tight">
                 {activeTier.subtitle}
               </h3>
               <p className="text-sm text-slate-600 leading-relaxed">{activeTier.detail}</p>
@@ -645,7 +662,7 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
               </div>
               <button
                 onClick={() => onNavigate('/portals')}
-                className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 hover:text-sky-700"
+                className="inline-flex items-center gap-2 text-xs font-bold text-[#0B2239] hover:text-[#0D9488]"
               >
                 <span>Open Institution Portal</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -656,18 +673,18 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
       </section>
 
       {/* ==================== SECTION 4: ROLE EXPERIENCE (HOVER PREVIEW) ==================== */}
-      <section id="roles" className="py-24 bg-slate-50 border-b border-slate-200">
+      <section id="roles" className="py-24 bg-[#F4F7FA] border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-6 space-y-12">
           <div className="max-w-2xl space-y-3">
-            <p className="text-xs font-semibold text-sky-700">Dedicated Portal Interfaces</p>
+            <p className="text-xs font-semibold text-[#0D9488]">Connected Ecosystem Portals</p>
             <h2
-              className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight"
+              className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B2239] tracking-tight"
               style={{ textWrap: 'balance' }}
             >
-              Four Purpose-Built Workspaces. Zero Shared Templates.
+              Five Purpose-Built Workspaces Under One EduOS Brand
             </h2>
             <p className="text-base text-slate-600 leading-relaxed">
-              Hover or select any role below to inspect how each portal adapts navigation, tools, and visual density to its users.
+              Hover or select any portal below to inspect how EduOS adapts navigation, workflows, and operational intelligence for every stakeholder.
             </p>
           </div>
 
@@ -683,15 +700,15 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
                     onClick={() => setHoveredRole(role)}
                     className={`w-full text-left p-5 rounded-xl border transition-all ${
                       isActive
-                        ? 'bg-white border-slate-900 shadow-sm'
-                        : 'bg-white/60 border-slate-200 hover:bg-white hover:border-slate-300'
+                        ? 'bg-white border-[#0B2239] shadow-sm'
+                        : 'bg-white/70 border-slate-200 hover:bg-white hover:border-[#0D9488]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-4">
-                      <h3 className="font-display text-lg font-bold text-slate-900">{role.title}</h3>
+                      <h3 className="font-display text-lg font-bold text-[#0B2239]">{role.title}</h3>
                       <ArrowRight
                         className={`w-4 h-4 transition-transform ${
-                          isActive ? 'text-slate-900 translate-x-0.5' : 'text-slate-400'
+                          isActive ? 'text-[#0D9488] translate-x-0.5' : 'text-slate-400'
                         }`}
                       />
                     </div>
@@ -716,9 +733,13 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
                     </div>
                     <button
                       onClick={() => onNavigate(hoveredRole.route)}
-                      className="px-3.5 py-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-semibold whitespace-nowrap shrink-0"
+                      className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
+                        hoveredRole.id === 'admin'
+                          ? 'bg-[#0D9488] hover:bg-[#14B8A6] text-white'
+                          : 'bg-[#0B2239] hover:bg-[#13406C] text-white'
+                      }`}
                     >
-                      Enter {hoveredRole.title.split(' ')[0]} Portal
+                      Enter {hoveredRole.title}
                     </button>
                   </div>
 
@@ -769,10 +790,10 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
       </section>
 
       {/* ==================== SECTION 5: AI EDUCATION PLATFORM ==================== */}
-      <section id="ai-platform" className="py-24 bg-[#070B16] text-white border-b border-slate-800">
+      <section id="ai-platform" className="py-24 bg-[#0B2239] text-white border-b border-[#163A5E]">
         <div className="max-w-7xl mx-auto px-6 space-y-14">
           <div className="max-w-2xl space-y-3">
-            <p className="text-xs font-semibold text-sky-400">AI Education Platform</p>
+            <p className="text-xs font-semibold text-teal-300">EduOS AI Education Suite</p>
             <h2
               className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white"
               style={{ textWrap: 'balance' }}
@@ -794,13 +815,13 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
                     onClick={() => setActiveAiId(mod.id)}
                     className={`w-full text-left p-4 rounded-xl border transition-colors flex items-center gap-3.5 ${
                       active
-                        ? 'bg-slate-900 border-sky-500 text-white'
-                        : 'bg-transparent border-slate-800 text-slate-300 hover:border-slate-700'
+                        ? 'bg-[#123354] border-[#14B8A6] text-white'
+                        : 'bg-transparent border-[#1A3F63] text-slate-200 hover:border-[#2C5D8F]'
                     }`}
                   >
                     <div
                       className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                        active ? 'bg-sky-500 text-slate-950' : 'bg-slate-900 text-sky-400'
+                        active ? 'bg-[#0D9488] text-white' : 'bg-[#123354] text-teal-300'
                       }`}
                     >
                       {mod.icon}
@@ -813,9 +834,9 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
               })}
             </div>
 
-            <div className="lg:col-span-7 bg-slate-900/70 border border-slate-800 rounded-2xl p-8 space-y-6">
+            <div className="lg:col-span-7 bg-[#0F2C4A] border border-[#1A3F63] rounded-2xl p-8 space-y-6">
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-sky-400">{activeAi.name}</p>
+                <p className="text-xs font-semibold text-teal-300">{activeAi.name}</p>
                 <h3 className="font-display text-2xl font-extrabold text-white tracking-tight">
                   {activeAi.headline}
                 </h3>
@@ -823,14 +844,14 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
               </div>
 
               {/* Animated Vector Flow Strip */}
-              <div className="py-4 border-y border-slate-800 grid grid-cols-3 gap-4 text-xs">
+              <div className="py-4 border-y border-[#1A3F63] grid grid-cols-3 gap-4 text-xs">
                 <div>
                   <p className="text-slate-400">01. Ingestion</p>
                   <p className="font-semibold text-white mt-1">PDF, DOCX, Past Papers</p>
                 </div>
                 <div>
                   <p className="text-slate-400">02. Indexing</p>
-                  <p className="font-semibold text-sky-300 mt-1">Tenant Vector Store</p>
+                  <p className="font-semibold text-teal-300 mt-1">Tenant Vector Store</p>
                 </div>
                 <div>
                   <p className="text-slate-400">03. Synthesis</p>
@@ -841,7 +862,7 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
               <div className="space-y-3">
                 {activeAi.bullets.map((line) => (
                   <div key={line} className="flex items-start gap-3 text-sm text-slate-200">
-                    <span className="font-mono text-xs text-sky-400 mt-0.5">—</span>
+                    <span className="font-mono text-xs text-teal-300 mt-0.5">—</span>
                     <span>{line}</span>
                   </div>
                 ))}
@@ -856,28 +877,28 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
         <div className="max-w-7xl mx-auto px-6 space-y-12">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-3">
-              <p className="text-xs font-semibold text-sky-700">Multi-Campus Isolation</p>
+              <p className="text-xs font-semibold text-[#0D9488]">Multi-Campus Isolation</p>
               <h2
-                className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight"
+                className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B2239] tracking-tight"
                 style={{ textWrap: 'balance' }}
               >
                 Separate Users, Campuses, and Data per Organization
               </h2>
               <p className="text-base text-slate-600 leading-relaxed">
-                Switch between sample multi-campus organizations to see how a single root institution partitions Campus A, Campus B, and Campus C with zero cross-organization access.
+                Switch between sample multi-campus organizations to see how EduOS partitions Campus A, Campus B, and Campus C with zero cross-organization access.
               </p>
             </div>
 
             {/* Interactive Tenant Selector */}
-            <div className="flex flex-wrap gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+            <div className="flex flex-wrap gap-1.5 p-1 bg-[#F4F7FA] rounded-xl border border-slate-200">
               {institutions.slice(0, 4).map((inst) => (
                 <button
                   key={inst.id}
                   onClick={() => setSelectedCampusInstId(inst.id)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                     activeCampusInst.id === inst.id
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#0B2239] text-white shadow-sm'
+                      : 'text-slate-600 hover:text-[#0B2239]'
                   }`}
                 >
                   {inst.shortCode}
@@ -886,22 +907,22 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
             </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 sm:p-10">
+          <div className="bg-[#F4F7FA] border border-slate-200 rounded-2xl p-6 sm:p-10">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               {/* Root Organization Node */}
-              <div className="lg:col-span-5 bg-slate-950 text-white rounded-xl p-6 space-y-3">
+              <div className="lg:col-span-5 bg-[#0B2239] text-white rounded-xl p-6 space-y-3">
                 <div className="flex items-center gap-3">
-                  <Building2 className="w-5 h-5 text-amber-400 shrink-0" />
-                  <span className="text-xs font-medium text-amber-400">{activeCampusInst.type}</span>
+                  <Building2 className="w-5 h-5 text-teal-300 shrink-0" />
+                  <span className="text-xs font-medium text-teal-300">{activeCampusInst.type}</span>
                 </div>
                 <h3 className="font-display text-xl font-bold">{activeCampusInst.name}</h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-300">
                   Headquarters: {activeCampusInst.city} · Isolated Tenant ID:{' '}
-                  <span className="font-mono text-slate-200">{activeCampusInst.id}</span>
+                  <span className="font-mono text-white">{activeCampusInst.id}</span>
                 </p>
-                <div className="pt-3 border-t border-slate-800 text-xs text-slate-300 flex items-center justify-between">
+                <div className="pt-3 border-t border-[#1A3F63] text-xs text-slate-200 flex items-center justify-between">
                   <span>Campus Branches</span>
-                  <span className="font-mono font-bold tabular-nums">
+                  <span className="font-mono font-bold tabular-nums text-teal-300">
                     {activeCampusInst.campuses.length} Active
                   </span>
                 </div>
@@ -915,15 +936,15 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
                     className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <GitBranch className="w-4 h-4 text-sky-700 shrink-0" />
+                      <GitBranch className="w-4 h-4 text-[#0D9488] shrink-0" />
                       <div className="min-w-0">
-                        <p className="font-bold text-sm text-slate-900 truncate">{campus.name}</p>
+                        <p className="font-bold text-sm text-[#0B2239] truncate">{campus.name}</p>
                         <p className="text-xs text-slate-500">
                           {campus.city} · Dedicated Campus Directory & Biometrics
                         </p>
                       </div>
                     </div>
-                    <div className="text-xs font-mono text-slate-500 shrink-0 tabular-nums">
+                    <div className="text-xs font-mono text-[#0D9488] font-semibold shrink-0 tabular-nums">
                       Node {idx + 1} · Data Isolated
                     </div>
                   </div>
@@ -935,16 +956,16 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
       </section>
 
       {/* ==================== SECTION 7: PORTAL ACCESS & INSTITUTION ONBOARDING ==================== */}
-      <section id="portals" className="py-24 bg-slate-50">
+      <section id="portals" className="py-24 bg-[#F4F7FA]">
         <div className="max-w-7xl mx-auto px-6 space-y-12">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-3">
-              <p className="text-xs font-semibold text-sky-700">Portal Access</p>
+              <p className="text-xs font-semibold text-[#0D9488]">EduOS Portal Directory</p>
               <h2
-                className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight"
+                className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B2239] tracking-tight"
                 style={{ textWrap: 'balance' }}
               >
-                Institution-Controlled Portal Directory
+                Institution-Controlled Portal Access
               </h2>
               <p className="text-base text-slate-600">
                 Sign in with credentials issued by your University Administrator. Public self-registration is disabled across all campus roles.
@@ -954,19 +975,19 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               <button
                 onClick={() => onNavigate('/request-access')}
-                className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold whitespace-nowrap"
+                className="px-4 py-2.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-xs font-semibold whitespace-nowrap"
               >
                 Request Institution Access
               </button>
               <button
                 onClick={() => onNavigate('/book-demo')}
-                className="px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-400 text-slate-900 rounded-xl text-xs font-semibold whitespace-nowrap"
+                className="px-4 py-2.5 bg-white border border-slate-200 hover:border-[#0D9488] text-[#0B2239] rounded-xl text-xs font-semibold whitespace-nowrap"
               >
                 Book Demo
               </button>
               <button
                 onClick={() => onNavigate('/contact-sales')}
-                className="px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-400 text-slate-700 rounded-xl text-xs font-semibold whitespace-nowrap"
+                className="px-4 py-2.5 bg-white border border-slate-200 hover:border-[#0D9488] text-slate-700 rounded-xl text-xs font-semibold whitespace-nowrap"
               >
                 Contact Sales
               </button>
@@ -977,33 +998,33 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
         </div>
       </section>
 
-      {/* Quiet Footer */}
+      {/* Quiet Branded Footer */}
       <footer className="border-t border-slate-200 bg-white">
         <div className="max-w-7xl mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <span className="font-display font-bold text-slate-900">Orasoft Cloud</span>
-          <span>Multi-Tenant University ERP, Academic & AI Learning Platform</span>
+          <EduOSLogo variant="compact" subtitle="AI-Powered Education OS" />
+          <span>Multi-Tenant Education Operating System for Universities, Colleges &amp; Institutes</span>
           <div className="flex flex-wrap items-center gap-5">
             <button
               onClick={() => onNavigate('/request-access')}
-              className="font-semibold text-slate-700 hover:text-slate-900"
+              className="font-semibold text-slate-700 hover:text-[#0B2239]"
             >
               Request Institution Access
             </button>
             <button
               onClick={() => onNavigate('/book-demo')}
-              className="font-semibold text-slate-700 hover:text-slate-900"
+              className="font-semibold text-slate-700 hover:text-[#0B2239]"
             >
               Book Demo
             </button>
             <button
               onClick={() => onNavigate('/contact-sales')}
-              className="font-semibold text-slate-700 hover:text-slate-900"
+              className="font-semibold text-slate-700 hover:text-[#0B2239]"
             >
               Contact Sales
             </button>
             <button
               onClick={() => onNavigate('/super-admin')}
-              className="font-semibold text-sky-700 hover:text-sky-900"
+              className="font-semibold text-[#0D9488] hover:text-[#0B2239]"
             >
               Platform Super Admin
             </button>
@@ -1020,36 +1041,37 @@ interface PortalSelectionPageProps {
 
 export const PortalSelectionPage: React.FC<PortalSelectionPageProps> = ({ onNavigate }) => {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-[#F4F7FA] text-[#0B2239] flex flex-col">
       <PublicTopBar onNavigate={onNavigate} currentPath="/portals" />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-6 py-16 space-y-12">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-6 py-14 space-y-12">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div className="max-w-2xl space-y-2">
-            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-              Institution Portal Directory
+          <div className="max-w-2xl space-y-4">
+            <EduOSLogo variant="compact" subtitle="AI-Powered Education OS" />
+            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B2239] tracking-tight">
+              EduOS Institution Portal Directory
             </h1>
             <p className="text-base text-slate-600">
-              Select your verified campus role to sign in. Accounts for Students, Teachers, and Staff are provisioned exclusively by authorized University Administrators.
+              Select your verified campus role to sign in. Accounts for Students, Teachers, Staff, and Parents are provisioned exclusively by authorized University Administrators.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <button
               onClick={() => onNavigate('/request-access')}
-              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold whitespace-nowrap"
+              className="px-4 py-2.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-xs font-semibold whitespace-nowrap"
             >
               Request Institution Access
             </button>
             <button
               onClick={() => onNavigate('/book-demo')}
-              className="px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-400 text-slate-900 rounded-xl text-xs font-semibold whitespace-nowrap"
+              className="px-4 py-2.5 bg-white border border-slate-200 hover:border-[#0D9488] text-[#0B2239] rounded-xl text-xs font-semibold whitespace-nowrap"
             >
               Book Demo
             </button>
             <button
               onClick={() => onNavigate('/contact-sales')}
-              className="px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-400 text-slate-700 rounded-xl text-xs font-semibold whitespace-nowrap"
+              className="px-4 py-2.5 bg-white border border-slate-200 hover:border-[#0D9488] text-slate-700 rounded-xl text-xs font-semibold whitespace-nowrap"
             >
               Contact Sales
             </button>
@@ -1060,16 +1082,16 @@ export const PortalSelectionPage: React.FC<PortalSelectionPageProps> = ({ onNavi
 
         <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <p className="font-display text-base font-bold text-slate-900">
+            <p className="font-display text-base font-bold text-[#0B2239]">
               Platform Super Admin Governance
             </p>
             <p className="text-xs text-slate-600 mt-0.5">
-              Authorized platform operators review university accreditation applications and manage active institutional tenants.
+              Authorized EduOS platform operators review university accreditation applications and manage active institutional tenants.
             </p>
           </div>
           <button
             onClick={() => onNavigate('/super-admin')}
-            className="px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-semibold whitespace-nowrap shrink-0"
+            className="px-4 py-2.5 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-xl text-xs font-semibold whitespace-nowrap shrink-0"
           >
             Platform Super Admin Login
           </button>

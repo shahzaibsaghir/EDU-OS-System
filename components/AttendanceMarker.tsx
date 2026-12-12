@@ -2,7 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { checkLiveness } from '../services/geminiService';
 import { checkLivenessWithFacePlus, compareFaces } from '../services/facePlusService';
 import { extractFaceDescriptor, compareFaceDescriptors } from '../services/localFaceService';
-import { CheckpointType, Subject } from '../types';
+import { CheckpointType, InstituteEvent, Subject } from '../types';
 
 export interface AttendanceCapturePayload {
   subjectId: string;
@@ -26,6 +26,7 @@ interface AttendanceMarkerProps {
   userCourse?: string;
   userPhoto?: string;
   userDescriptor?: string;
+  activeHoliday?: InstituteEvent | null;
 }
 
 const INSTITUTE_COORDS = { lat: 24.91948, lng: 67.09042 };
@@ -45,6 +46,7 @@ export const AttendanceMarker: React.FC<AttendanceMarkerProps> = ({
   userCourse,
   userPhoto,
   userDescriptor,
+  activeHoliday = null,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -272,6 +274,32 @@ export const AttendanceMarker: React.FC<AttendanceMarkerProps> = ({
       setTimeout(() => setStatus('idle'), 3000);
     }
   };
+
+  if (activeHoliday) {
+    return (
+      <div className="max-w-lg w-full bg-white p-8 sm:p-10 rounded-[32px] shadow-xl text-center border border-red-200 mx-auto space-y-5">
+        <div className="w-14 h-14 rounded-2xl bg-red-50 border border-red-200 text-red-700 flex items-center justify-center mx-auto text-2xl font-bold">
+          !
+        </div>
+        <div>
+          <h2 className="text-xl font-extrabold text-slate-900">
+            Attendance Blocked — Holiday Closure
+          </h2>
+          <p className="text-sm font-semibold text-red-700 mt-1">
+            {activeHoliday.title} ({activeHoliday.date})
+          </p>
+          <p className="text-xs text-slate-600 mt-2">{activeHoliday.description}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-6 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-semibold"
+        >
+          Return to Portal
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-lg w-full bg-white p-8 sm:p-10 rounded-[40px] shadow-2xl text-center border border-slate-200 mx-auto">

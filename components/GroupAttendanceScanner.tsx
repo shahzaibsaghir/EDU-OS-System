@@ -2,7 +2,7 @@
 import React, { useRef, useState } from 'react';
 import { identifyStudentsLocally } from '../services/localFaceService';
 import { findStudentsInImage } from '../services/facePlusService';
-import { User, Subject, AttendanceRecord } from '../types';
+import { User, Subject, AttendanceRecord, InstituteEvent } from '../types';
 import { Camera, Upload, CheckCircle, AlertCircle, Users, RefreshCw, Zap, ShieldCheck, Cloud } from 'lucide-react';
 
 interface GroupAttendanceScannerProps {
@@ -12,6 +12,7 @@ interface GroupAttendanceScannerProps {
   teacherName?: string;
   onAttendanceMarked: (records: AttendanceRecord[]) => void;
   onCancel: () => void;
+  activeHoliday?: InstituteEvent | null;
 }
 
 type ScanMode = 'local_fast' | 'local_accurate' | 'cloud_turbo';
@@ -22,7 +23,8 @@ export const GroupAttendanceScanner: React.FC<GroupAttendanceScannerProps> = ({
   teacherId,
   teacherName,
   onAttendanceMarked,
-  onCancel
+  onCancel,
+  activeHoliday = null,
 }) => {
   const [status, setStatus] = useState<'idle' | 'scanning' | 'results'>('idle');
   const [scanMode, setScanMode] = useState<ScanMode>('local_fast');
@@ -129,19 +131,40 @@ export const GroupAttendanceScanner: React.FC<GroupAttendanceScannerProps> = ({
     onCancel();
   };
 
+  if (activeHoliday) {
+    return (
+      <div className="max-w-xl w-full bg-white p-8 rounded-2xl border border-red-200 mx-auto text-center space-y-4">
+        <h2 className="text-xl font-bold text-slate-900">
+          Classroom Snap Paused — Institutional Holiday
+        </h2>
+        <p className="text-sm font-semibold text-red-700">
+          {activeHoliday.title} ({activeHoliday.date})
+        </p>
+        <p className="text-xs text-slate-600">{activeHoliday.description}</p>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-5 py-2.5 bg-slate-900 text-white rounded-lg text-xs font-semibold"
+        >
+          Back to Teacher Portal
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-4xl w-full mx-auto animate-in zoom-in-95 duration-500">
-      {/* HEADER: Recipe 1 Inspired */}
-      <div className="border-b-4 border-blue-900 pb-4 mb-8 flex flex-wrap justify-between items-end gap-4">
+      {/* HEADER */}
+      <div className="border-b-2 border-[#0B2239] pb-4 mb-8 flex flex-wrap justify-between items-end gap-4">
         <div>
-          <h2 className="text-4xl sm:text-5xl font-black text-blue-900 tracking-tighter uppercase italic">Classroom Snapshot 📸</h2>
-          <p className="text-gray-400 font-bold uppercase text-[10px] tracking-widest mt-1">Orasoft Multi-Face AI Verification Engine</p>
+          <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0B2239] tracking-tight">Classroom Snapshot</h2>
+          <p className="text-[#0D9488] font-semibold uppercase text-[11px] tracking-widest mt-1">EduOS Multi-Face AI Verification Engine</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <div className="bg-blue-900 text-white p-3.5 rounded-t-2xl">
-            <label className="block text-[10px] font-black uppercase tracking-widest mb-1 opacity-70">Active Course Module</label>
+          <div className="bg-[#0B2239] text-white p-3.5 rounded-xl">
+            <label className="block text-[10px] font-bold uppercase tracking-widest mb-1 text-teal-300">Active Course Module</label>
             <select
-              className="bg-transparent font-black text-sm outline-none border-b border-blue-700/50 pr-6"
+              className="bg-transparent font-bold text-sm outline-none border-b border-white/20 pr-6"
               value={selectedSubjectId}
               onChange={(e) => setSelectedSubjectId(e.target.value)}
             >
@@ -149,10 +172,10 @@ export const GroupAttendanceScanner: React.FC<GroupAttendanceScannerProps> = ({
               {subjects.map((s) => <option key={s.id} value={s.id} className="text-black">{s.title} ({s.code})</option>)}
             </select>
           </div>
-          <div className="bg-slate-800 text-white p-3.5 rounded-t-2xl">
-            <label className="block text-[10px] font-black uppercase tracking-widest mb-1 opacity-70">Classroom / Lab</label>
+          <div className="bg-[#0F2C4A] text-white p-3.5 rounded-xl">
+            <label className="block text-[10px] font-bold uppercase tracking-widest mb-1 text-teal-300">Classroom / Lab</label>
             <select
-              className="bg-transparent font-black text-sm outline-none border-b border-slate-600 pr-4"
+              className="bg-transparent font-bold text-sm outline-none border-b border-white/20 pr-4"
               value={selectedClassroom}
               onChange={(e) => setSelectedClassroom(e.target.value)}
             >
@@ -167,46 +190,43 @@ export const GroupAttendanceScanner: React.FC<GroupAttendanceScannerProps> = ({
 
       <div className="grid md:grid-cols-2 gap-8 h-[500px]">
         {/* SCAN ZONE */}
-        <div className="bg-gray-900 rounded-[40px] overflow-hidden relative shadow-2xl border-4 border-gray-800">
+        <div className="bg-[#0B2239] rounded-2xl overflow-hidden relative shadow-xl border border-[#13406C]">
            {status === 'idle' && (
-             <div className="h-full flex flex-col items-center justify-center p-12 text-center">
-                <div className="w-24 h-24 bg-blue-500/10 rounded-full flex items-center justify-center mb-6 animate-pulse">
-                   <Camera className="w-10 h-10 text-blue-500" />
+             <div className="h-full flex flex-col items-center justify-center p-10 text-center">
+                <div className="w-20 h-20 bg-[#0D9488]/15 rounded-2xl flex items-center justify-center mb-6">
+                   <Camera className="w-9 h-9 text-[#2DD4BF]" />
                 </div>
-                <h3 className="text-white font-black text-xl mb-4 tracking-tighter uppercase">Ready for Analysis</h3>
-                <p className="text-gray-400 text-xs leading-relaxed mb-8 uppercase tracking-widest">Upload a clear photo of the classroom crowd to automatically mark attendance.</p>
+                <h3 className="text-white font-bold text-xl mb-3 tracking-tight">Ready for Analysis</h3>
+                <p className="text-slate-300 text-xs leading-relaxed mb-8 max-w-xs">Upload a clear photo of the classroom to mark subject attendance automatically.</p>
                 <div className="flex flex-col w-full gap-4">
                   {/* Mode Selector */}
-                  <div className="grid grid-cols-3 gap-2 p-2 bg-gray-800/50 rounded-2xl mb-4">
+                  <div className="grid grid-cols-3 gap-2 p-1.5 bg-[#071729] rounded-xl mb-2">
                     <button 
                       onClick={() => setScanMode('local_fast')}
-                      className={`flex flex-col items-center p-3 rounded-xl transition-all ${scanMode === 'local_fast' ? 'bg-blue-500 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}
+                      className={`flex flex-col items-center p-2.5 rounded-lg transition-all ${scanMode === 'local_fast' ? 'bg-[#0D9488] text-white shadow' : 'text-slate-400 hover:text-white'}`}
                     >
-                      <Zap className="w-5 h-5 mb-1" />
-                      <span className="text-[8px] font-black uppercase tracking-tighter">Fast</span>
+                      <Zap className="w-4 h-4 mb-1" />
+                      <span className="text-[10px] font-bold uppercase">Fast</span>
                     </button>
                     <button 
                       onClick={() => setScanMode('local_accurate')}
-                      className={`flex flex-col items-center p-3 rounded-xl transition-all ${scanMode === 'local_accurate' ? 'bg-orange-500 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}
+                      className={`flex flex-col items-center p-2.5 rounded-lg transition-all ${scanMode === 'local_accurate' ? 'bg-[#0D9488] text-white shadow' : 'text-slate-400 hover:text-white'}`}
                     >
-                      <ShieldCheck className="w-5 h-5 mb-1" />
-                      <span className="text-[8px] font-black uppercase tracking-tighter">Pro</span>
+                      <ShieldCheck className="w-4 h-4 mb-1" />
+                      <span className="text-[10px] font-bold uppercase">Pro</span>
                     </button>
                     <button 
                       onClick={() => setScanMode('cloud_turbo')}
-                      className={`flex flex-col items-center p-3 rounded-xl transition-all ${scanMode === 'cloud_turbo' ? 'bg-purple-500 text-white shadow-lg' : 'text-gray-400 hover:text-white'}`}
+                      className={`flex flex-col items-center p-2.5 rounded-lg transition-all ${scanMode === 'cloud_turbo' ? 'bg-[#0D9488] text-white shadow' : 'text-slate-400 hover:text-white'}`}
                     >
-                      <Cloud className="w-5 h-5 mb-1" />
-                      <span className="text-[8px] font-black uppercase tracking-tighter">Turbo</span>
+                      <Cloud className="w-4 h-4 mb-1" />
+                      <span className="text-[10px] font-bold uppercase">Turbo</span>
                     </button>
                   </div>
 
                   <button 
                     onClick={() => fileInputRef.current?.click()}
-                    className={`w-full py-4 font-black text-xs uppercase tracking-[0.2em] rounded-2xl flex items-center justify-center gap-3 transition-all ${
-                      scanMode === 'cloud_turbo' ? 'bg-purple-600 hover:bg-purple-700' : 
-                      scanMode === 'local_accurate' ? 'bg-orange-600 hover:bg-orange-700' : 'bg-blue-600 hover:bg-blue-700'
-                    } text-white shadow-xl hover:scale-[1.02] active:scale-95`}
+                    className="w-full py-3.5 font-bold text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-2.5 transition-all bg-[#0D9488] hover:bg-teal-600 text-white shadow-lg"
                   >
                     <Upload className="w-4 h-4" /> Start {scanMode.split('_')[1].toUpperCase()} Inspection
                   </button>
@@ -219,10 +239,10 @@ export const GroupAttendanceScanner: React.FC<GroupAttendanceScannerProps> = ({
              <div className="h-full flex flex-col items-center justify-center relative">
                 {scanImage && <img src={scanImage} alt="Scanning" className="absolute inset-0 w-full h-full object-cover opacity-30" />}
                 <div className="relative z-10 text-center">
-                   <div className="w-20 h-20 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-6 mx-auto"></div>
-                   <h3 className="text-white font-black text-2xl tracking-tighter animate-pulse uppercase">Scanning Class...</h3>
-                   <div className="mt-4 h-1 w-48 bg-gray-800 rounded-full mx-auto overflow-hidden">
-                      <div className="h-full bg-blue-500 animate-[loading_2s_infinite]"></div>
+                   <div className="w-16 h-16 border-4 border-[#2DD4BF] border-t-transparent rounded-full animate-spin mb-5 mx-auto"></div>
+                   <h3 className="text-white font-bold text-2xl tracking-tight">Scanning Class...</h3>
+                   <div className="mt-4 h-1.5 w-48 bg-[#071729] rounded-full mx-auto overflow-hidden">
+                      <div className="h-full bg-[#2DD4BF] animate-[loading_2s_infinite]"></div>
                    </div>
                 </div>
              </div>
@@ -231,74 +251,74 @@ export const GroupAttendanceScanner: React.FC<GroupAttendanceScannerProps> = ({
            {status === 'results' && scanImage && (
              <div className="h-full relative">
                 <img src={scanImage} alt="Scanned" className="w-full h-full object-cover grayscale brightness-50" />
-                <div className="absolute inset-0 p-8 flex flex-col justify-end bg-gradient-to-t from-gray-950 to-transparent">
-                   <p className="text-blue-400 font-bold uppercase text-[10px] tracking-widest mb-2">Scan Result Matrix</p>
-                   <h3 className="text-white font-black text-4xl tracking-tighter">{identifiedStudents.length} Students Located</h3>
+                <div className="absolute inset-0 p-8 flex flex-col justify-end bg-gradient-to-t from-[#071729] to-transparent">
+                   <p className="text-[#2DD4BF] font-bold uppercase text-[10px] tracking-widest mb-2">Scan Result Matrix</p>
+                   <h3 className="text-white font-extrabold text-3xl tracking-tight">{identifiedStudents.length} Students Located</h3>
                    <button 
                     onClick={() => setStatus('idle')}
-                    className="mt-6 flex items-center gap-2 text-gray-400 font-bold text-[10px] uppercase hover:text-white transition-colors"
+                    className="mt-5 flex items-center gap-2 text-slate-300 font-semibold text-xs hover:text-white transition-colors"
                    >
-                     <RefreshCw className="w-3 h-3" /> Re-scan Group
+                     <RefreshCw className="w-3.5 h-3.5" /> Re-scan Group
                    </button>
                 </div>
              </div>
            )}
         </div>
 
-        {/* RESULTS FEED: Recipe 3 Inspired */}
-        <div className="bg-white rounded-[40px] border-4 border-gray-100 flex flex-col overflow-hidden shadow-xl">
-           <div className="bg-gray-50 p-6 border-b flex justify-between items-center">
+        {/* RESULTS FEED */}
+        <div className="bg-white rounded-2xl border border-slate-200 flex flex-col overflow-hidden shadow-sm">
+           <div className="bg-slate-50 p-5 border-b border-slate-200 flex justify-between items-center">
               <div>
-                <h4 className="font-black text-blue-900 uppercase text-xs tracking-widest">Identification Feed</h4>
-                <p className="text-[10px] font-bold text-gray-400 mt-1 uppercase italic tracking-widest">Real-time matching against student registry</p>
+                <h4 className="font-bold text-[#0B2239] uppercase text-xs tracking-wider">Identification Feed</h4>
+                <p className="text-[11px] text-slate-500 mt-0.5">Real-time matching against student registry</p>
               </div>
-              <Users className="w-5 h-5 text-gray-300" />
+              <Users className="w-5 h-5 text-slate-400" />
            </div>
 
-           <div className="flex-1 overflow-y-auto p-6 space-y-4">
+           <div className="flex-1 overflow-y-auto p-5 space-y-3">
               {identifiedStudents.length === 0 && status === 'results' && (
-                <div className="h-full flex flex-col items-center justify-center text-center opacity-50">
-                  <AlertCircle className="w-8 h-8 mb-4 text-orange-500" />
-                  <p className="text-sm font-bold text-gray-500 uppercase">No Matches Found</p>
-                  <p className="text-[10px] text-gray-400 mt-2 italic px-8 uppercase tracking-widest">Ensure students have their profile photos updated for AI enrollment.</p>
+                <div className="h-full flex flex-col items-center justify-center text-center opacity-70">
+                  <AlertCircle className="w-8 h-8 mb-3 text-amber-600" />
+                  <p className="text-sm font-bold text-slate-700">No Matches Found</p>
+                  <p className="text-xs text-slate-500 mt-1 px-8">Ensure students have their profile photos updated for biometric enrollment.</p>
                 </div>
               )}
 
               {identifiedStudents.map((student, idx) => (
-                <div key={student.id} className="flex items-center gap-4 p-4 bg-gray-50 rounded-2xl border animate-in slide-in-from-right duration-300" style={{ animationDelay: `${idx * 100}ms` }}>
-                  <img src={student.pic} alt={student.name} className="w-12 h-12 rounded-xl object-cover border-2 border-blue-100 shadow-sm" />
+                <div key={student.id} className="flex items-center gap-4 p-3.5 bg-slate-50 rounded-xl border border-slate-200 animate-in slide-in-from-right duration-300" style={{ animationDelay: `${idx * 100}ms` }}>
+                  <img src={student.pic} alt={student.name} className="w-11 h-11 rounded-lg object-cover border border-slate-200" />
                   <div className="flex-1">
-                    <p className="font-black text-sm text-blue-900 tracking-tight">{student.name}</p>
-                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{student.rollNo}</p>
+                    <p className="font-bold text-sm text-[#0B2239]">{student.name}</p>
+                    <p className="text-xs font-mono text-slate-500">{student.rollNo}</p>
                   </div>
-                  <CheckCircle className="w-5 h-5 text-emerald-500" />
+                  <CheckCircle className="w-5 h-5 text-[#0D9488]" />
                 </div>
               ))}
 
               {status === 'scanning' && Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="flex items-center gap-4 p-4 opacity-50 animate-pulse">
-                  <div className="w-12 h-12 bg-gray-200 rounded-xl"></div>
+                  <div className="w-11 h-11 bg-slate-200 rounded-lg"></div>
                   <div className="flex-1 space-y-2">
-                    <div className="h-4 bg-gray-200 rounded w-2/3"></div>
-                    <div className="h-2 bg-gray-100 rounded w-1/3"></div>
+                    <div className="h-4 bg-slate-200 rounded w-2/3"></div>
+                    <div className="h-2 bg-slate-100 rounded w-1/3"></div>
                   </div>
                 </div>
               ))}
            </div>
 
-           <div className="p-6 bg-gray-50 border-t gap-4 flex">
+           <div className="p-5 bg-slate-50 border-t border-slate-200 gap-3 flex">
               <button 
                 onClick={onCancel}
-                className="flex-1 py-4 font-black uppercase text-[10px] tracking-widest text-gray-500 hover:text-red-500"
+                className="flex-1 py-3 font-semibold text-xs text-slate-600 hover:text-red-600 rounded-xl border border-slate-200 bg-white"
               >
                 Abort
               </button>
               <button 
                 disabled={identifiedStudents.length === 0 || !selectedSubjectId}
                 onClick={confirmAttendance}
-                className={`flex-[2] py-4 rounded-2xl font-black uppercase text-xs tracking-widest transition-all ${identifiedStudents.length > 0 && selectedSubjectId ? 'bg-orange-500 text-white shadow-xl hover:scale-105 active:scale-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}
+                className={`flex-[2] py-3 rounded-xl font-bold text-xs transition-all ${identifiedStudents.length > 0 && selectedSubjectId ? 'bg-[#0B2239] hover:bg-[#13406C] text-white shadow' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}
               >
-                Confirm Attendance 🎓
+                Confirm Attendance
               </button>
            </div>
         </div>

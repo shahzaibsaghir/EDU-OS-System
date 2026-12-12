@@ -1,5 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Course, KnowledgeDocument, StudyAssistantMessage, StudyMode, Subject, User } from '../types';
+import {
+  AcademicTask,
+  ClassroomMaterialItem,
+  Course,
+  InstituteEvent,
+  KnowledgeDocument,
+  StudyAssistantMessage,
+  StudyMode,
+  Subject,
+  User,
+} from '../types';
 import { queryStudyAssistant, speakText } from '../services/geminiService';
 import {
   Send,
@@ -20,6 +30,9 @@ interface AIStudyAssistantProps {
   courses: Course[];
   subjects: Subject[];
   documents: KnowledgeDocument[];
+  tasks?: AcademicTask[];
+  classroomMaterials?: ClassroomMaterialItem[];
+  events?: InstituteEvent[];
 }
 
 const MODES: { id: StudyMode; label: string; icon: React.ReactNode; promptHint: string }[] = [
@@ -99,10 +112,14 @@ export const AIStudyAssistant: React.FC<AIStudyAssistantProps> = ({
   courses,
   subjects,
   documents,
+  tasks = [],
+  classroomMaterials = [],
+  events = [],
 }) => {
   const [mode, setMode] = useState<StudyMode>('chat');
   const [selectedCourseId, setSelectedCourseId] = useState<string>(user.course || '');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
+  const [includeEduOsContext, setIncludeEduOsContext] = useState(true);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [messages, setMessages] = useState<StudyAssistantMessage[]>([
@@ -153,6 +170,36 @@ export const AIStudyAssistant: React.FC<AIStudyAssistantProps> = ({
         role: m.role,
         text: m.text,
       }));
+      const scopedCourses = selectedCourseId
+        ? courses.filter((c) => c.id === selectedCourseId)
+        : courses;
+      const scopedSubjects = selectedSubjectId
+        ? subjects.filter((s) => s.id === selectedSubjectId)
+        : relevantSubjects;
+      const academicContextPayload = includeEduOsContext
+        ? {
+            courseOutlines: [
+              ...scopedCourses
+                .filter((c) => c.syllabusOutline)
+                .map((c) => `${c.code} (${c.title}): ${c.syllabusOutline}`),
+              ...scopedSubjects
+                .filter((s) => s.courseOutline)
+                .map((s) => `${s.code} (${s.title}): ${s.courseOutline}`),
+            ],
+            classroomMaterials: classroomMaterials
+              .filter((m) => !selectedCourseId || m.courseId === selectedCourseId)
+              .slice(0, 8)
+              .map((m) => `${m.courseId} [${m.attachmentType}] ${m.title}: ${m.description}`),
+            assignmentsAndTasks: tasks
+              .filter((t) => !selectedCourseId || t.courseId === selectedCourseId)
+              .slice(0, 8)
+              .map((t) => `${t.courseId} (${t.category}) "${t.title}" due ${t.dueDate}: ${t.description}`),
+            academicCalendar: events
+              .slice(0, 8)
+              .map((ev) => `${ev.date} [${ev.type}] ${ev.title}: ${ev.description}`),
+          }
+        : undefined;
+
       const res = await queryStudyAssistant({
         query: queryText,
         institutionId: user.institutionId || 'orasoft',
@@ -160,6 +207,7 @@ export const AIStudyAssistant: React.FC<AIStudyAssistantProps> = ({
         subjectId: selectedSubjectId || undefined,
         mode,
         history: historyPayload,
+        academicContext: academicContextPayload,
       });
 
       const aiMsg: StudyAssistantMessage = {
@@ -235,6 +283,15 @@ export const AIStudyAssistant: React.FC<AIStudyAssistantProps> = ({
                 </option>
               ))}
             </select>
+
+            <label className="flex items-center gap-2 px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold text-gray-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeEduOsContext}
+                onChange={(e) => setIncludeEduOsContext(e.target.checked)}
+              />
+              Include Classroom, Tasks &amp; Calendar Context
+            </label>
           </div>
         </div>
 

@@ -25,6 +25,17 @@ import {
   KnowledgeDocument,
   QuizHistoryRecord,
   AttendanceAlertType,
+  UniversityChatChannel,
+  UniversityChatMessage,
+  AcademicTask,
+  ClassroomAnnouncement,
+  ClassroomMaterialItem,
+  ClassroomGradeEntry,
+  GoogleWorkspaceTenantConfig,
+  WorkspaceSyncLog,
+  Campus,
+  Faculty,
+  Department,
 } from './types';
 import {
   DEFAULT_INSTITUTIONS,
@@ -34,7 +45,9 @@ import {
   DEFAULT_TENANT_SUBJECTS,
   DEFAULT_TENANT_TIMETABLE,
   DEFAULT_DEMO_USERS,
+  DEFAULT_DEMO_PARENTS,
   buildDemoAttendanceSeeds,
+  buildEduOSSeeds,
 } from './constants/institutions';
 import { RegistrationForm } from './components/RegistrationForm';
 import { AttendanceMarker, AttendanceCapturePayload } from './components/AttendanceMarker';
@@ -42,13 +55,14 @@ import { GroupAttendanceScanner } from './components/GroupAttendanceScanner';
 import { detectFaceAndGetToken, enrollInFaceSet } from './services/facePlusService';
 import { extractFaceDescriptor } from './services/localFaceService';
 import { fetchKnowledgeDocuments } from './services/geminiService';
+import { initWorkspaceAuth } from './services/googleWorkspaceAuth';
 import {
   DEFAULT_WHATSAPP_TEMPLATES,
   dispatchMultiChannelAlert,
   renderAlertTemplate,
 } from './services/notificationService';
-import { analyzeStudentDay } from './utils/attendanceIntelligence';
-import { GlobalChat } from './components/GlobalChat';
+import { analyzeStudentDay, getActiveHolidayForDate } from './utils/attendanceIntelligence';
+import { EduOSWorkspaceProps } from './components/workspace/eduosTypes';
 import { HomePage, PortalSelectionPage } from './components/portals/HomePage';
 import {
   StudentGateway,
@@ -67,7 +81,7 @@ import { TeacherLayout } from './components/layouts/TeacherLayout';
 import { StaffLayout } from './components/layouts/StaffLayout';
 import { AdminLayout } from './components/layouts/AdminLayout';
 import { SuperAdminLayout } from './components/layouts/SuperAdminLayout';
-import { ParentLayout } from './components/layouts/ParentLayout';
+import { ParentLayout, ParentRoutePath } from './components/layouts/ParentLayout';
 
 type ActivePortalTool =
   | null
@@ -78,6 +92,25 @@ type ActivePortalTool =
   | 'register';
 
 const DEMO_SEED_FLAG = 'orasoft_demo_intelligence_v1';
+const EDUOS_SEED_FLAG = 'orasoft_eduos_seeds_v1';
+const PARENT_SEED_FLAG = 'orasoft_parent_seeds_v1';
+
+const PARENT_PROTECTED_ROUTES: ParentRoutePath[] = [
+  '/parent/dashboard',
+  '/parent/attendance',
+  '/parent/academic-progress',
+  '/parent/notifications',
+  '/parent/profile',
+];
+
+const DEFAULT_WORKSPACE_CONFIG: GoogleWorkspaceTenantConfig = {
+  sheetsSyncFrequency: 'manual',
+  sheetsTemplate: 'attendance_full',
+  sheetsAutoSyncEnabled: false,
+  calendarId: 'primary',
+  defaultTaskListId: '@default',
+  syncLogs: [],
+};
 
 const DEFAULT_SETTINGS: InstituteSettings = {
   paymentNumber: '0300-1234567',
@@ -101,6 +134,7 @@ const DEFAULT_SETTINGS: InstituteSettings = {
     accessToken: '',
     templates: DEFAULT_WHATSAPP_TEMPLATES,
   },
+  googleWorkspace: DEFAULT_WORKSPACE_CONFIG,
 };
 
 const normalizePath = (rawPath: string): string => {
@@ -172,9 +206,12 @@ const App: React.FC = () => {
     load<PlatformAuditEntry[]>('orasoft_platform_audit', [])
   );
   const [users, setUsers] = useState<User[]>(() => {
-    const existing = load<User[]>('orasoft_users', []);
+    let existing = load<User[]>('orasoft_users', []);
     if (!localStorage.getItem(DEMO_SEED_FLAG)) {
-      return mergeSeedById(existing, DEFAULT_DEMO_USERS);
+      existing = mergeSeedById(existing, DEFAULT_DEMO_USERS);
+    }
+    if (!localStorage.getItem(PARENT_SEED_FLAG)) {
+      existing = mergeSeedById(existing, DEFAULT_DEMO_PARENTS);
     }
     return existing;
   });
@@ -205,22 +242,27 @@ const App: React.FC = () => {
   const [submissions, setSubmissions] = useState<Submission[]>(() =>
     load('orasoft_submissions', [])
   );
-  const [liveClasses, setLiveClasses] = useState<LiveClass[]>(() =>
-    load('orasoft_liveclasses', [])
+  const [eduosSeeds] = useState(() =>
+    !localStorage.getItem(EDUOS_SEED_FLAG) ? buildEduOSSeeds() : null
   );
+  const [liveClasses, setLiveClasses] = useState<LiveClass[]>(() => {
+    const existing = load<LiveClass[]>('orasoft_liveclasses', []);
+    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.liveClasses) : existing;
+  });
   const [lectures, setLectures] = useState<Lecture[]>(() => load('orasoft_lectures', []));
-  const [events, setEvents] = useState<InstituteEvent[]>(() =>
-    load('orasoft_events', [
+  const [events, setEvents] = useState<InstituteEvent[]>(() => {
+    const existing = load<InstituteEvent[]>('orasoft_events', [
       {
         id: '1',
         institutionId: 'orasoft',
-        title: 'Institute Orientation 🏛️',
+        title: 'Institute Orientation',
         date: '2025-09-01',
-        description: 'Welcome to Orasoft Training Institute.',
+        description: 'Welcome to EduOS — AI-Powered Education OS.',
         type: 'workshop',
       },
-    ])
-  );
+    ]);
+    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.events) : existing;
+  });
   const [messages, setMessages] = useState<SystemMessage[]>(() => load('orasoft_messages', []));
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(() =>
     load('orasoft_leaveRequests', load('orasoft_leaves', []))
@@ -237,6 +279,33 @@ const App: React.FC = () => {
   const [quizHistory, setQuizHistory] = useState<QuizHistoryRecord[]>(() =>
     load('orasoft_quiz_history', [])
   );
+  const [chatChannels, setChatChannels] = useState<UniversityChatChannel[]>(() => {
+    const existing = load<UniversityChatChannel[]>('orasoft_chat_channels', []);
+    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.channels) : existing;
+  });
+  const [chatMessages, setChatMessages] = useState<UniversityChatMessage[]>(() => {
+    const existing = load<UniversityChatMessage[]>('orasoft_chat_messages', []);
+    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.chatMessages) : existing;
+  });
+  const [academicTasks, setAcademicTasks] = useState<AcademicTask[]>(() => {
+    const existing = load<AcademicTask[]>('orasoft_academic_tasks', []);
+    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.tasks) : existing;
+  });
+  const [classroomAnnouncements, setClassroomAnnouncements] = useState<ClassroomAnnouncement[]>(
+    () => {
+      const existing = load<ClassroomAnnouncement[]>('orasoft_classroom_announcements', []);
+      return eduosSeeds ? mergeSeedById(existing, eduosSeeds.classroomAnnouncements) : existing;
+    }
+  );
+  const [classroomMaterials, setClassroomMaterials] = useState<ClassroomMaterialItem[]>(() => {
+    const existing = load<ClassroomMaterialItem[]>('orasoft_classroom_materials', []);
+    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.classroomMaterials) : existing;
+  });
+  const [classroomGrades, setClassroomGrades] = useState<ClassroomGradeEntry[]>(() => {
+    const existing = load<ClassroomGradeEntry[]>('orasoft_classroom_grades', []);
+    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.classroomGrades) : existing;
+  });
+  const [workspaceAuthRevision, setWorkspaceAuthRevision] = useState(0);
   const [settingsByInst, setSettingsByInst] = useState<Record<string, InstituteSettings>>(() => {
     const savedMap = load<Record<string, InstituteSettings> | null>(
       'orasoft_settings_by_inst',
@@ -323,6 +392,43 @@ const App: React.FC = () => {
     () => scopeByInst(quizHistory, activeInstId),
     [quizHistory, activeInstId]
   );
+  const tenantChatChannels = useMemo(
+    () => scopeByInst(chatChannels, activeInstId),
+    [chatChannels, activeInstId]
+  );
+  const tenantChatMessages = useMemo(
+    () => scopeByInst(chatMessages, activeInstId),
+    [chatMessages, activeInstId]
+  );
+  const tenantAcademicTasks = useMemo(
+    () => scopeByInst(academicTasks, activeInstId),
+    [academicTasks, activeInstId]
+  );
+  const tenantClassroomAnnouncements = useMemo(
+    () => scopeByInst(classroomAnnouncements, activeInstId),
+    [classroomAnnouncements, activeInstId]
+  );
+  const tenantClassroomMaterials = useMemo(
+    () => scopeByInst(classroomMaterials, activeInstId),
+    [classroomMaterials, activeInstId]
+  );
+  const tenantClassroomGrades = useMemo(
+    () => scopeByInst(classroomGrades, activeInstId),
+    [classroomGrades, activeInstId]
+  );
+  const activeHolidayForToday = useMemo(
+    () => getActiveHolidayForDate(tenantEvents, new Date().toISOString().split('T')[0]),
+    [tenantEvents]
+  );
+  const activeWorkspaceConfig: GoogleWorkspaceTenantConfig = useMemo(
+    () => ({
+      ...DEFAULT_WORKSPACE_CONFIG,
+      ...(activeSettings.googleWorkspace || {}),
+      syncLogs: activeSettings.googleWorkspace?.syncLogs || [],
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeSettings.googleWorkspace, workspaceAuthRevision]
+  );
 
   // --- ROUTING HELPERS ---
   const navigate = useCallback((path: string) => {
@@ -370,9 +476,14 @@ const App: React.FC = () => {
     } else if (currentPath === '/super-admin/dashboard' && currentUser?.role !== 'super_admin') {
       window.history.replaceState({}, '', '/super-admin');
       setCurrentPath('/super-admin');
-    } else if (currentPath === '/parent/dashboard' && currentUser?.role !== 'parent') {
-      window.history.replaceState({}, '', '/parent');
-      setCurrentPath('/parent');
+    } else if (currentPath.startsWith('/parent/')) {
+      if (currentUser?.role !== 'parent') {
+        window.history.replaceState({}, '', '/parent');
+        setCurrentPath('/parent');
+      } else if (!PARENT_PROTECTED_ROUTES.includes(currentPath as ParentRoutePath)) {
+        window.history.replaceState({}, '', '/parent/dashboard');
+        setCurrentPath('/parent/dashboard');
+      }
     }
   }, [currentPath, currentUser]);
 
@@ -380,7 +491,22 @@ const App: React.FC = () => {
     if (!localStorage.getItem(DEMO_SEED_FLAG)) {
       localStorage.setItem(DEMO_SEED_FLAG, '1');
     }
+    if (!localStorage.getItem(EDUOS_SEED_FLAG)) {
+      localStorage.setItem(EDUOS_SEED_FLAG, '1');
+    }
+    if (!localStorage.getItem(PARENT_SEED_FLAG)) {
+      localStorage.setItem(PARENT_SEED_FLAG, '1');
+    }
   }, []);
+
+  useEffect(() => {
+    const unsubscribe = initWorkspaceAuth(
+      activeInstId,
+      () => setWorkspaceAuthRevision((r) => r + 1),
+      () => setWorkspaceAuthRevision((r) => r + 1)
+    );
+    return () => unsubscribe();
+  }, [activeInstId]);
 
   // Health Diagnostics (run once)
   useEffect(() => {
@@ -444,6 +570,12 @@ const App: React.FC = () => {
       orasoft_settings_by_inst: settingsByInst,
       orasoft_settings: settingsByInst.orasoft || DEFAULT_SETTINGS,
       orasoft_quiz_history: quizHistory,
+      orasoft_chat_channels: chatChannels,
+      orasoft_chat_messages: chatMessages,
+      orasoft_academic_tasks: academicTasks,
+      orasoft_classroom_announcements: classroomAnnouncements,
+      orasoft_classroom_materials: classroomMaterials,
+      orasoft_classroom_grades: classroomGrades,
     };
     Object.entries(data).forEach(([key, val]) => localStorage.setItem(key, JSON.stringify(val)));
   }, [
@@ -470,6 +602,12 @@ const App: React.FC = () => {
     authLogs,
     settingsByInst,
     quizHistory,
+    chatChannels,
+    chatMessages,
+    academicTasks,
+    classroomAnnouncements,
+    classroomMaterials,
+    classroomGrades,
   ]);
 
   const handleDispatchAlertForInst = useCallback(
@@ -1426,6 +1564,7 @@ const App: React.FC = () => {
               userCourse={currentUser.course}
               userPhoto={currentUser.pic}
               userDescriptor={currentUser.faceDescriptor}
+              activeHoliday={activeHolidayForToday}
             />
           )}
 
@@ -1439,12 +1578,343 @@ const App: React.FC = () => {
               teacherName={currentUser.name}
               onAttendanceMarked={handleGroupAttendance}
               onCancel={() => setActiveTool(null)}
+              activeHoliday={activeHolidayForToday}
             />
           )}
         </div>
       </div>
     );
   };
+
+  // --- EDUOS GOOGLE WORKSPACE SHARED PROPS ---
+  const updateWorkspaceConfig = useCallback(
+    (patch: Partial<GoogleWorkspaceTenantConfig>) => {
+      setSettingsByInst((prev) => {
+        const current = prev[activeInstId] || DEFAULT_SETTINGS;
+        const currentWs = { ...DEFAULT_WORKSPACE_CONFIG, ...(current.googleWorkspace || {}) };
+        return {
+          ...prev,
+          [activeInstId]: {
+            ...current,
+            institutionId: activeInstId,
+            googleWorkspace: { ...currentWs, ...patch },
+          },
+        };
+      });
+    },
+    [activeInstId]
+  );
+
+  const eduosProps: EduOSWorkspaceProps = useMemo(
+    () => ({
+      workspaceConfig: activeWorkspaceConfig,
+      activeHoliday: activeHolidayForToday,
+      chatChannels: tenantChatChannels,
+      chatMessages: tenantChatMessages,
+      academicTasks: tenantAcademicTasks,
+      classroomAnnouncements: tenantClassroomAnnouncements,
+      classroomMaterials: tenantClassroomMaterials,
+      classroomGrades: tenantClassroomGrades,
+      onUpdateWorkspaceConfig: updateWorkspaceConfig,
+      onAppendSyncLog: (log: Omit<WorkspaceSyncLog, 'id' | 'timestamp'>) => {
+        const entry: WorkspaceSyncLog = {
+          ...log,
+          id: `wslog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: new Date().toISOString(),
+        };
+        setSettingsByInst((prev) => {
+          const current = prev[activeInstId] || DEFAULT_SETTINGS;
+          const currentWs = { ...DEFAULT_WORKSPACE_CONFIG, ...(current.googleWorkspace || {}) };
+          return {
+            ...prev,
+            [activeInstId]: {
+              ...current,
+              institutionId: activeInstId,
+              googleWorkspace: {
+                ...currentWs,
+                lastSyncedAt: entry.status === 'synced' ? entry.timestamp : currentWs.lastSyncedAt,
+                syncLogs: [entry, ...(currentWs.syncLogs || [])].slice(0, 40),
+              },
+            },
+          };
+        });
+      },
+      onWorkspaceConnected: (email: string) => {
+        updateWorkspaceConfig({ connectedEmail: email });
+        setWorkspaceAuthRevision((r) => r + 1);
+      },
+      onWorkspaceDisconnected: () => {
+        updateWorkspaceConfig({ connectedEmail: undefined });
+        setWorkspaceAuthRevision((r) => r + 1);
+      },
+      onNotifyHoliday: (ev: InstituteEvent) => {
+        const noticeText = `📅 CALENDAR NOTICE (${ev.type.replace(/_/g, ' ').toUpperCase()}): ${ev.title} (${ev.date}${ev.endDate ? ` to ${ev.endDate}` : ''}). ${ev.blocksAttendance ? 'Campus attendance sessions are automatically paused.' : ev.description}`;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `hol-msg-${Date.now()}`,
+            institutionId: activeInstId,
+            senderId: currentUser?.id || 'system',
+            receiverRole: 'all',
+            content: noticeText,
+            timestamp: new Date().toISOString(),
+            type: 'text',
+          },
+        ]);
+        const nowIso = new Date().toISOString();
+        const studentNotices: AutomatedNotification[] = tenantUsers
+          .filter((u) => u.role === 'student' && u.status === 'active')
+          .map((student) => ({
+            id: `hol-notif-${Date.now()}-${student.id}`,
+            institutionId: activeInstId,
+            userId: student.id,
+            studentName: student.name,
+            recipientPhone: student.parentPhone || student.phone || 'N/A',
+            recipientEmail: student.email,
+            channel: 'in_app',
+            alertType: 'general',
+            message: `${activeInstitution?.shortCode || 'CAMPUS'}: ${noticeText}`,
+            timestamp: nowIso,
+            status: 'sent',
+          }));
+        if (studentNotices.length > 0) {
+          setNotifications((prev) => [...prev, ...studentNotices]);
+        }
+      },
+      onCreateChatChannel: (ch: UniversityChatChannel) => {
+        setChatChannels((prev) => [...prev, { ...ch, institutionId: activeInstId }]);
+      },
+      onSendChatMessage: (msg: UniversityChatMessage) => {
+        setChatMessages((prev) => [...prev, { ...msg, institutionId: activeInstId }]);
+      },
+      onLinkChannelGoogleSpace: (channelId: string, spaceName: string) => {
+        setChatChannels((prev) =>
+          prev.map((ch) =>
+            ch.id === channelId && belongsToInst(ch, activeInstId)
+              ? { ...ch, googleChatSpaceName: spaceName }
+              : ch
+          )
+        );
+      },
+      onAddAcademicTask: (task: AcademicTask) => {
+        setAcademicTasks((prev) => [{ ...task, institutionId: activeInstId }, ...prev]);
+      },
+      onToggleTaskStatus: (
+        taskId: string,
+        studentId: string,
+        nextStatus: 'pending' | 'in_progress' | 'completed'
+      ) => {
+        setAcademicTasks((prev) =>
+          prev.map((task) =>
+            task.id === taskId && belongsToInst(task, activeInstId)
+              ? {
+                  ...task,
+                  statusByStudent: {
+                    ...(task.statusByStudent || {}),
+                    [studentId]: nextStatus,
+                  },
+                }
+              : task
+          )
+        );
+      },
+      onLinkTaskGoogle: (taskId: string, googleTaskId: string, googleTaskListId: string) => {
+        setAcademicTasks((prev) =>
+          prev.map((task) =>
+            task.id === taskId && belongsToInst(task, activeInstId)
+              ? { ...task, googleTaskId, googleTaskListId }
+              : task
+          )
+        );
+      },
+      onLinkCourseClassroom: (
+        courseId: string,
+        gc: { id: string; name: string; link?: string }
+      ) => {
+        setCourses((prev) =>
+          prev.map((c) =>
+            c.id === courseId && belongsToInst(c, activeInstId)
+              ? {
+                  ...c,
+                  googleClassroomId: gc.id,
+                  googleClassroomName: gc.name,
+                  googleClassroomLink: gc.link,
+                }
+              : c
+          )
+        );
+      },
+      onAddClassroomAnnouncement: (ann: ClassroomAnnouncement) => {
+        setClassroomAnnouncements((prev) => [{ ...ann, institutionId: activeInstId }, ...prev]);
+      },
+      onAddClassroomMaterial: (mat: ClassroomMaterialItem) => {
+        setClassroomMaterials((prev) => [{ ...mat, institutionId: activeInstId }, ...prev]);
+      },
+      onAddClassroomGrade: (grade: ClassroomGradeEntry) => {
+        setClassroomGrades((prev) => [{ ...grade, institutionId: activeInstId }, ...prev]);
+      },
+      onImportClassroomTasks: (imported: AcademicTask[]) => {
+        setAcademicTasks((prev) =>
+          mergeSeedById(
+            prev,
+            imported.map((t) => ({ ...t, institutionId: activeInstId }))
+          )
+        );
+      },
+      onCreateMeetSession: (session: LiveClass) => {
+        setLiveClasses((prev) => [
+          { ...session, institutionId: activeInstId, campusId: currentUser?.campusId },
+          ...prev,
+        ]);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `meet-msg-${Date.now()}`,
+            institutionId: activeInstId,
+            senderId: currentUser?.id || session.teacherId,
+            receiverRole: 'student',
+            content: `🎥 LIVE SESSION SCHEDULED (${session.course}): ${session.title}${session.scheduledDate ? ` on ${session.scheduledDate}` : ''}${session.meetLink ? ` · Join: ${session.meetLink}` : ''}`,
+            timestamp: new Date().toISOString(),
+            type: 'text',
+          },
+        ]);
+      },
+      onUpdateMeetSession: (sessionId: string, patch: Partial<LiveClass>) => {
+        setLiveClasses((prev) =>
+          prev.map((lc) =>
+            lc.id === sessionId && belongsToInst(lc, activeInstId) ? { ...lc, ...patch } : lc
+          )
+        );
+      },
+      onAddCalendarEvent: (ev: InstituteEvent) => {
+        setEvents((prev) => [{ ...ev, institutionId: activeInstId }, ...prev]);
+      },
+      onDeleteCalendarEvent: (eventId: string) => {
+        setEvents((prev) =>
+          prev.filter((ev) => !(ev.id === eventId && belongsToInst(ev, activeInstId)))
+        );
+      },
+      onMarkEventSynced: (eventId: string, googleCalendarEventId: string) => {
+        setEvents((prev) =>
+          prev.map((ev) =>
+            ev.id === eventId && belongsToInst(ev, activeInstId)
+              ? { ...ev, googleCalendarEventId, syncedToGoogle: true }
+              : ev
+          )
+        );
+      },
+      onImportGoogleEvents: (imported: InstituteEvent[]) => {
+        setEvents((prev) =>
+          mergeSeedById(
+            prev,
+            imported.map((ev) => ({ ...ev, institutionId: activeInstId }))
+          )
+        );
+      },
+      onBroadcastNotification: (content: string) => {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bcast-${Date.now()}`,
+            institutionId: activeInstId,
+            senderId: currentUser?.id || 'system',
+            receiverRole: 'all',
+            content,
+            timestamp: new Date().toISOString(),
+            type: 'text',
+          },
+        ]);
+      },
+      onJoinMeetAndMarkAttendance: (session: LiveClass) => {
+        if (!currentUser || activeHolidayForToday) return;
+        const today = new Date().toISOString().split('T')[0];
+        const targetSubId = session.subjectId || session.id;
+        const alreadyMarked = tenantAttendance.some(
+          (a) =>
+            a.userId === currentUser.id &&
+            a.date === today &&
+            a.type === 'class' &&
+            a.subjectId === targetSubId
+        );
+        if (!alreadyMarked && session.attendanceSessionEnabled !== false) {
+          setAttendance((prev) => [
+            ...prev,
+            {
+              id: `meet-att-${Date.now()}`,
+              institutionId: activeInstId,
+              campusId: currentUser.campusId,
+              userId: currentUser.id,
+              date: today,
+              type: 'class',
+              courseId: session.course || currentUser.course,
+              subjectId: targetSubId,
+              teacherId: session.teacherId,
+              teacherName: session.teacherName,
+              classroom: `Google Meet · ${session.title}`,
+              locationName: `Google Meet · ${session.title}`,
+              checkpointType: 'classroom',
+              checkInTime: new Date().toISOString(),
+              verificationMethod: 'teacher_verification',
+              verificationConfidence: 100,
+              status: 'present',
+            },
+          ]);
+          setAttendanceSuccessName(`${currentUser.name} · Online Class Attendance`);
+          setTimeout(() => setAttendanceSuccessName(null), 3000);
+        }
+      },
+      onAddCampus: (campus: Campus) => {
+        setInstitutions((prev) =>
+          prev.map((inst) =>
+            inst.id === activeInstId
+              ? { ...inst, campuses: [...inst.campuses, campus] }
+              : inst
+          )
+        );
+      },
+      onAddFaculty: (faculty: Faculty) => {
+        setInstitutions((prev) =>
+          prev.map((inst) =>
+            inst.id === activeInstId
+              ? { ...inst, faculties: [...(inst.faculties || []), faculty] }
+              : inst
+          )
+        );
+      },
+      onAddDepartment: (dept: Department) => {
+        setInstitutions((prev) =>
+          prev.map((inst) =>
+            inst.id === activeInstId
+              ? { ...inst, departments: [...(inst.departments || []), dept] }
+              : inst
+          )
+        );
+      },
+      onUpdateCourseHierarchy: (courseId: string, patch: Partial<Course>) => {
+        setCourses((prev) =>
+          prev.map((c) =>
+            c.id === courseId && belongsToInst(c, activeInstId) ? { ...c, ...patch } : c
+          )
+        );
+      },
+    }),
+    [
+      activeWorkspaceConfig,
+      activeHolidayForToday,
+      tenantChatChannels,
+      tenantChatMessages,
+      tenantAcademicTasks,
+      tenantClassroomAnnouncements,
+      tenantClassroomMaterials,
+      tenantClassroomGrades,
+      updateWorkspaceConfig,
+      activeInstId,
+      currentUser,
+      tenantUsers,
+      activeInstitution,
+      tenantAttendance,
+    ]
+  );
 
   // --- URL ROUTE RESOLUTION ---
   const renderRoute = () => {
@@ -1592,6 +2062,7 @@ const App: React.FC = () => {
           onOpenAttendance={() => setActiveTool('attendance')}
           onOpenRegister={() => setActiveTool('register')}
           onLogout={() => handlePortalLogout('/student')}
+          eduos={eduosProps}
         />
       );
     }
@@ -1676,6 +2147,8 @@ const App: React.FC = () => {
           onOpenGroupScan={() => setActiveTool('group_scan')}
           onOpenRegister={() => setActiveTool('register')}
           onLogout={() => handlePortalLogout('/teacher')}
+          events={tenantEvents}
+          eduos={eduosProps}
         />
       );
     }
@@ -1727,6 +2200,10 @@ const App: React.FC = () => {
           onOpenAttendance={() => setActiveTool('attendance')}
           onOpenRegister={() => setActiveTool('register')}
           onLogout={() => handlePortalLogout('/staff')}
+          events={tenantEvents}
+          timetable={tenantTimetable}
+          liveClasses={tenantLiveClasses}
+          eduos={eduosProps}
         />
       );
     }
@@ -1736,6 +2213,7 @@ const App: React.FC = () => {
         <ParentGateway
           institutions={institutions}
           users={users}
+          currentUser={currentUser}
           onNavigate={navigate}
           onAuthenticateParent={(parentSession) =>
             handleAuthenticateUser(parentSession, '/parent/dashboard')
@@ -1744,16 +2222,24 @@ const App: React.FC = () => {
       );
     }
 
-    if (currentPath === '/parent/dashboard') {
-      const childStudent =
+    if (currentPath.startsWith('/parent/')) {
+      const linkedStudents =
         currentUser?.role === 'parent'
-          ? tenantUsers.find((u) => u.id === currentUser.rollNo && u.role === 'student')
-          : undefined;
-      if (currentUser?.role !== 'parent' || !childStudent) {
+          ? tenantUsers.filter(
+              (u) =>
+                u.role === 'student' &&
+                ((currentUser.linkedStudentIds &&
+                  (currentUser.linkedStudentIds.includes(u.id) ||
+                    (u.rollNo && currentUser.linkedStudentIds.includes(u.rollNo)))) ||
+                  u.id === currentUser.rollNo)
+            )
+          : [];
+      if (currentUser?.role !== 'parent' || linkedStudents.length === 0) {
         return (
           <ParentGateway
             institutions={institutions}
             users={users}
+            currentUser={null}
             onNavigate={navigate}
             onAuthenticateParent={(parentSession) =>
               handleAuthenticateUser(parentSession, '/parent/dashboard')
@@ -1761,21 +2247,34 @@ const App: React.FC = () => {
           />
         );
       }
+      const activeParentRoute: ParentRoutePath = PARENT_PROTECTED_ROUTES.includes(
+        currentPath as ParentRoutePath
+      )
+        ? (currentPath as ParentRoutePath)
+        : '/parent/dashboard';
       return (
         <ParentLayout
           parentUser={currentUser}
-          student={childStudent}
+          student={linkedStudents[0]}
+          linkedStudents={linkedStudents}
           institution={activeInstitution}
           courses={tenantCourses}
           subjects={tenantSubjects}
           timetable={tenantTimetable}
           attendance={tenantAttendance}
-          notifications={tenantNotifications.filter((n) => n.userId === childStudent.id)}
+          notifications={tenantNotifications}
           assignments={tenantAssignments}
           submissions={tenantSubmissions}
           certificates={tenantCertificates}
           fees={tenantFees}
           quizHistory={tenantQuizHistory}
+          events={tenantEvents}
+          academicTasks={tenantAcademicTasks}
+          classroomAnnouncements={tenantClassroomAnnouncements}
+          classroomGrades={tenantClassroomGrades}
+          messages={tenantMessages}
+          activeRoute={activeParentRoute}
+          onNavigate={(nextRoute) => navigate(nextRoute)}
           onLogout={() => handlePortalLogout('/parent')}
         />
       );
@@ -1907,6 +2406,8 @@ const App: React.FC = () => {
             }))
           }
           knowledgeDocuments={tenantKnowledgeDocs}
+          adminUser={currentUser}
+          eduos={eduosProps}
         />
       );
     }
@@ -1916,8 +2417,6 @@ const App: React.FC = () => {
 
   return (
     <>
-      <GlobalChat />
-
       {attendanceSuccessName && (
         <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/40 backdrop-blur-md">
           <div className="bg-white p-10 rounded-3xl shadow-2xl border-4 border-orange-500 text-center max-w-md">

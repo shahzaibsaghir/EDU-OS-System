@@ -8,8 +8,15 @@ import {
   User,
   AttendanceRecord,
   AutomatedNotification,
+  InstituteEvent,
+  UniversityChatChannel,
+  UniversityChatMessage,
+  AcademicTask,
+  ClassroomAnnouncement,
+  ClassroomMaterialItem,
+  ClassroomGradeEntry,
+  LiveClass,
 } from '../types';
-// Note: User, AttendanceRecord, AutomatedNotification added below
 
 export const DEFAULT_INSTITUTIONS: Institution[] = [
   {
@@ -25,6 +32,15 @@ export const DEFAULT_INSTITUTIONS: Institution[] = [
       { id: 'orasoft-clifton', name: 'Campus B · Clifton Tech Wing', city: 'Karachi' },
       { id: 'orasoft-north', name: 'Campus C · North Nazimabad', city: 'Karachi' },
     ],
+    faculties: [
+      { id: 'fac-ora-comp', name: 'Faculty of Computing & AI', code: 'FCA', campusId: 'orasoft-main', deanName: 'Dr. Salman Qureshi' },
+      { id: 'fac-ora-mgmt', name: 'Faculty of Management & Design', code: 'FMD', campusId: 'orasoft-clifton', deanName: 'Prof. Hina Javed' },
+    ],
+    departments: [
+      { id: 'dept-ora-cs', facultyId: 'fac-ora-comp', name: 'Department of Computer Science', code: 'CS', headName: 'Dr. Ayesha Siddiqui' },
+      { id: 'dept-ora-wd', facultyId: 'fac-ora-comp', name: 'Department of Software & Web', code: 'SE', headName: 'Engr. Tariq Aziz' },
+      { id: 'dept-ora-bba', facultyId: 'fac-ora-mgmt', name: 'Department of Business Studies', code: 'BBA', headName: 'Dr. Nadia Khan' },
+    ],
   },
   {
     id: 'nust-tech',
@@ -38,6 +54,13 @@ export const DEFAULT_INSTITUTIONS: Institution[] = [
       { id: 'nuas-h12', name: 'Campus A · H-12 Flagship', city: 'Islamabad' },
       { id: 'nuas-rwp', name: 'Campus B · Engineering Annex', city: 'Rawalpindi' },
       { id: 'nuas-khi', name: 'Campus C · Maritime School', city: 'Karachi' },
+    ],
+    faculties: [
+      { id: 'fac-nuas-eng', name: 'School of Electrical & Software Engineering', code: 'SEECS', campusId: 'nuas-h12', deanName: 'Dr. Arif Mehmood' },
+    ],
+    departments: [
+      { id: 'dept-nuas-se', facultyId: 'fac-nuas-eng', name: 'Department of Software Engineering', code: 'SE', headName: 'Dr. Raza Ali' },
+      { id: 'dept-nuas-ai', facultyId: 'fac-nuas-eng', name: 'Department of Artificial Intelligence', code: 'AI', headName: 'Dr. Sana Mir' },
     ],
   },
   {
@@ -53,6 +76,12 @@ export const DEFAULT_INSTITUTIONS: Institution[] = [
       { id: 'lumina-dha', name: 'Campus B · DHA Knowledge Park', city: 'Lahore' },
       { id: 'lumina-johar', name: 'Campus C · Johar Science Center', city: 'Lahore' },
     ],
+    faculties: [
+      { id: 'fac-lum-ds', name: 'Faculty of Data & FinTech', code: 'FDF', campusId: 'lumina-gulberg' },
+    ],
+    departments: [
+      { id: 'dept-lum-ds', facultyId: 'fac-lum-ds', name: 'Department of Data Science', code: 'DS' },
+    ],
   },
   {
     id: 'crescent-college',
@@ -66,6 +95,12 @@ export const DEFAULT_INSTITUTIONS: Institution[] = [
       { id: 'crescent-civil', name: 'Campus A · Civil Lines', city: 'Faisalabad' },
       { id: 'crescent-canal', name: 'Campus B · Canal Road', city: 'Faisalabad' },
     ],
+    faculties: [
+      { id: 'fac-crs-sci', name: 'Faculty of Intermediate & Computing', code: 'FIC', campusId: 'crescent-civil' },
+    ],
+    departments: [
+      { id: 'dept-crs-ics', facultyId: 'fac-crs-sci', name: 'Department of Computing', code: 'ICS' },
+    ],
   },
   {
     id: 'apex-skills',
@@ -78,6 +113,12 @@ export const DEFAULT_INSTITUTIONS: Institution[] = [
     campuses: [
       { id: 'apex-hub', name: 'Campus A · Industrial Tech Hub', city: 'Sialkot' },
       { id: 'apex-city', name: 'Campus B · City Center Lab', city: 'Sialkot' },
+    ],
+    faculties: [
+      { id: 'fac-apx-tech', name: 'Cloud & Cyber Operations Division', code: 'CCO', campusId: 'apex-hub' },
+    ],
+    departments: [
+      { id: 'dept-apx-dev', facultyId: 'fac-apx-tech', name: 'Full-Stack Engineering Lab', code: 'FSE' },
     ],
   },
 ];
@@ -139,21 +180,117 @@ export const DEFAULT_SALES_INQUIRIES: SalesInquiry[] = [
 ];
 
 export const DEFAULT_TENANT_COURSES: Course[] = [
-  { id: 'BSCS', institutionId: 'orasoft', title: 'BS Computer Science', code: 'BSCS' },
-  { id: 'BBA', institutionId: 'orasoft', title: 'Business Administration', code: 'BBA' },
-  { id: 'GD', institutionId: 'orasoft', title: 'Graphics Design', code: 'GD' },
-  { id: 'WD', institutionId: 'orasoft', title: 'Web Development', code: 'WD' },
+  {
+    id: 'BSCS',
+    institutionId: 'orasoft',
+    facultyId: 'fac-ora-comp',
+    departmentId: 'dept-ora-cs',
+    programLevel: 'Undergraduate (4 Years)',
+    semesters: ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'],
+    title: 'BS Computer Science',
+    code: 'BSCS',
+    syllabusOutline:
+      'Algorithms, Data Structures, Relational Database Systems, Operating Systems, Distributed Architectures, and Applied Artificial Intelligence.',
+  },
+  {
+    id: 'BBA',
+    institutionId: 'orasoft',
+    facultyId: 'fac-ora-mgmt',
+    departmentId: 'dept-ora-bba',
+    programLevel: 'Undergraduate (4 Years)',
+    semesters: ['1st', '2nd', '3rd', '4th'],
+    title: 'Business Administration',
+    code: 'BBA',
+    syllabusOutline: 'Financial Accounting, Organizational Strategy, Operations Analytics, Digital Commerce.',
+  },
+  {
+    id: 'GD',
+    institutionId: 'orasoft',
+    facultyId: 'fac-ora-mgmt',
+    departmentId: 'dept-ora-bba',
+    programLevel: 'Diploma',
+    semesters: ['1st', '2nd'],
+    title: 'Graphics Design',
+    code: 'GD',
+    syllabusOutline: 'Visual Systems, Typography, Brand Identity, Motion Design.',
+  },
+  {
+    id: 'WD',
+    institutionId: 'orasoft',
+    facultyId: 'fac-ora-comp',
+    departmentId: 'dept-ora-wd',
+    programLevel: 'Certificate',
+    semesters: ['1st', '2nd'],
+    title: 'Web Development',
+    code: 'WD',
+    syllabusOutline: 'TypeScript, React Architecture, REST APIs, Relational Persistence.',
+  },
 
-  { id: 'NUAS-SE', institutionId: 'nust-tech', title: 'BS Software Engineering', code: 'BS-SE' },
-  { id: 'NUAS-AI', institutionId: 'nust-tech', title: 'BS Artificial Intelligence', code: 'BS-AI' },
+  {
+    id: 'NUAS-SE',
+    institutionId: 'nust-tech',
+    facultyId: 'fac-nuas-eng',
+    departmentId: 'dept-nuas-se',
+    programLevel: 'Undergraduate (4 Years)',
+    semesters: ['1st', '2nd', '3rd', '4th', '5th', '6th'],
+    title: 'BS Software Engineering',
+    code: 'BS-SE',
+    syllabusOutline: 'Distributed Consensus, Microservices, Cloud Reliability, Formal Verification.',
+  },
+  {
+    id: 'NUAS-AI',
+    institutionId: 'nust-tech',
+    facultyId: 'fac-nuas-eng',
+    departmentId: 'dept-nuas-ai',
+    programLevel: 'Undergraduate (4 Years)',
+    semesters: ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th'],
+    title: 'BS Artificial Intelligence',
+    code: 'BS-AI',
+    syllabusOutline: 'Deep Neural Architectures, Natural Language Processing, Computer Vision.',
+  },
 
-  { id: 'LUM-CS', institutionId: 'lumina-univ', title: 'BS Data Science', code: 'BS-DS' },
-  { id: 'LUM-FIN', institutionId: 'lumina-univ', title: 'BS FinTech & Analytics', code: 'BS-FT' },
+  {
+    id: 'LUM-CS',
+    institutionId: 'lumina-univ',
+    facultyId: 'fac-lum-ds',
+    departmentId: 'dept-lum-ds',
+    programLevel: 'Undergraduate',
+    title: 'BS Data Science',
+    code: 'BS-DS',
+    syllabusOutline: 'Statistical Inference, Bayesian Modeling, Causal Analysis.',
+  },
+  {
+    id: 'LUM-FIN',
+    institutionId: 'lumina-univ',
+    facultyId: 'fac-lum-ds',
+    departmentId: 'dept-lum-ds',
+    programLevel: 'Undergraduate',
+    title: 'BS FinTech & Analytics',
+    code: 'BS-FT',
+    syllabusOutline: 'Quantitative Risk, Payment Systems, Algorithmic Trading.',
+  },
 
-  { id: 'CRS-ICS', institutionId: 'crescent-college', title: 'ICS Computer Science', code: 'ICS' },
+  {
+    id: 'CRS-ICS',
+    institutionId: 'crescent-college',
+    facultyId: 'fac-crs-sci',
+    departmentId: 'dept-crs-ics',
+    programLevel: 'Intermediate',
+    title: 'ICS Computer Science',
+    code: 'ICS',
+    syllabusOutline: 'Discrete Logic, Programming Fundamentals, Database Basics.',
+  },
   { id: 'CRS-BCOM', institutionId: 'crescent-college', title: 'B.Com Accounting', code: 'BCOM' },
 
-  { id: 'APX-DEV', institutionId: 'apex-skills', title: 'Full-Stack Cloud Track', code: 'FS-101' },
+  {
+    id: 'APX-DEV',
+    institutionId: 'apex-skills',
+    facultyId: 'fac-apx-tech',
+    departmentId: 'dept-apx-dev',
+    title: 'Full-Stack Cloud Track',
+    code: 'FS-101',
+    syllabusOutline: 'TypeScript APIs, Container Orchestration, CI/CD.',
+  },
   { id: 'APX-CYB', institutionId: 'apex-skills', title: 'Cybersecurity Operations', code: 'CYB-201' },
 ];
 
@@ -386,7 +523,53 @@ export const DEFAULT_DEMO_USERS: User[] = [
     status: 'active',
     profileComplete: true,
   },
+  {
+    id: 'demo-parent-ora-1',
+    institutionId: 'orasoft',
+    campusId: 'orasoft-main',
+    name: 'Tariq Mahmood',
+    email: 'tariq.parent@orasoft.edu.pk',
+    role: 'parent',
+    password: 'parent123',
+    rollNo: 'PAR-ORA-101',
+    phone: '+923001112201',
+    linkedStudentIds: ['demo-stu-ora-1'],
+    status: 'active',
+    profileComplete: true,
+  },
+  {
+    id: 'demo-parent-ora-2',
+    institutionId: 'orasoft',
+    campusId: 'orasoft-main',
+    name: 'Imran Malik',
+    email: 'imran.parent@orasoft.edu.pk',
+    role: 'parent',
+    password: 'parent123',
+    rollNo: 'PAR-ORA-102',
+    phone: '+923001112202',
+    linkedStudentIds: ['demo-stu-ora-2'],
+    status: 'active',
+    profileComplete: true,
+  },
+  {
+    id: 'demo-parent-nuas-1',
+    institutionId: 'nust-tech',
+    campusId: 'nuas-h12',
+    name: 'Hassan Javed',
+    email: 'hassan.parent@nuas.edu.pk',
+    role: 'parent',
+    password: 'parent123',
+    rollNo: 'PAR-NUAS-201',
+    phone: '+923339988101',
+    linkedStudentIds: ['demo-stu-nuas-1'],
+    status: 'active',
+    profileComplete: true,
+  },
 ];
+
+export const DEFAULT_DEMO_PARENTS: User[] = DEFAULT_DEMO_USERS.filter(
+  (u) => u.role === 'parent'
+);
 
 export const buildDemoAttendanceSeeds = (): {
   attendance: AttendanceRecord[];
@@ -722,4 +905,357 @@ export const buildDemoAttendanceSeeds = (): {
 
   return { attendance, notifications };
 };
+
+export const buildEduOSSeeds = () => {
+  const now = new Date();
+  const isoDay = (offsetDays: number) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() + offsetDays);
+    return d.toISOString().split('T')[0];
+  };
+  const today = isoDay(0);
+
+  const events: InstituteEvent[] = [
+    {
+      id: 'evt-ora-exam-week',
+      institutionId: 'orasoft',
+      campusId: 'orasoft-main',
+      facultyId: 'fac-ora-comp',
+      title: 'Fall Semester Final Examinations',
+      date: isoDay(5),
+      endDate: isoDay(10),
+      description: 'Mandatory examination week across Computing & Management departments. Admit slips required.',
+      type: 'exam_week',
+      blocksAttendance: false,
+      createdBy: 'University Registrar',
+    },
+    {
+      id: 'evt-ora-eid-closure',
+      institutionId: 'orasoft',
+      title: 'Eid-ul-Fitr University Closure',
+      date: isoDay(14),
+      endDate: isoDay(16),
+      description: 'Campus closed for Eid holidays. Gate and lecture attendance sessions paused automatically.',
+      type: 'public_holiday',
+      blocksAttendance: true,
+      createdBy: 'University Admin',
+    },
+    {
+      id: 'evt-ora-convocation',
+      institutionId: 'orasoft',
+      title: 'Annual Convocation & Honors Ceremony',
+      date: isoDay(21),
+      description: 'Main Auditorium graduation honors and gold medal distribution.',
+      type: 'convocation',
+      blocksAttendance: false,
+      createdBy: 'Office of Academic Affairs',
+    },
+    {
+      id: 'evt-nuas-symposium',
+      institutionId: 'nust-tech',
+      campusId: 'nuas-h12',
+      title: 'National Applied AI & Robotics Symposium',
+      date: isoDay(3),
+      description: 'SEECS Keynote and research poster exhibition.',
+      type: 'department_event',
+      blocksAttendance: false,
+      createdBy: 'NUAS Dean Office',
+    },
+  ];
+
+  const channels: UniversityChatChannel[] = [
+    {
+      id: 'ch-ora-announce',
+      institutionId: 'orasoft',
+      name: 'Administrative Announcements',
+      type: 'announcement',
+      description: 'Official Academic Calendar, examination schedules, and registrar bulletins.',
+    },
+    {
+      id: 'ch-ora-cs-dept',
+      institutionId: 'orasoft',
+      name: 'Department of Computer Science',
+      type: 'department',
+      departmentId: 'dept-ora-cs',
+      description: 'Faculty & student coordination for BS Computer Science cohorts.',
+    },
+    {
+      id: 'ch-ora-bscs-class',
+      institutionId: 'orasoft',
+      name: 'BSCS Semester Group Chat',
+      type: 'class_group',
+      courseId: 'BSCS',
+      description: 'Data Structures, Database Systems & AI lecture notes and lab prep.',
+    },
+    {
+      id: 'ch-ora-faculty',
+      institutionId: 'orasoft',
+      name: 'Faculty Operations Channel',
+      type: 'faculty',
+      facultyId: 'fac-ora-comp',
+      description: 'Grading moderation, syllabus alignment, and academic senate notices.',
+    },
+    {
+      id: 'ch-ora-direct-ayesha',
+      institutionId: 'orasoft',
+      name: 'Dr. Ayesha Siddiqui · Office Hours DM',
+      type: 'direct',
+      courseId: 'BSCS',
+      description: 'Direct Student ↔ Teacher messaging thread.',
+    },
+    {
+      id: 'ch-nuas-se',
+      institutionId: 'nust-tech',
+      name: 'NUAS SE-305 Distributed Systems',
+      type: 'class_group',
+      courseId: 'NUAS-SE',
+      description: 'NUAS tenant-isolated academic course discussion.',
+    },
+  ];
+
+  const chatMessages: UniversityChatMessage[] = [
+    {
+      id: 'cmsg-1',
+      institutionId: 'orasoft',
+      channelId: 'ch-ora-announce',
+      senderId: 'admin-orasoft',
+      senderName: 'Orasoft Registrar Office',
+      senderRole: 'admin',
+      text: 'Fall Final Examination schedule is published in the Academic Calendar. Please sync Google Calendar and Google Tasks to track lab deadlines.',
+      timestamp: new Date(Date.now() - 3600000 * 3).toISOString(),
+    },
+    {
+      id: 'cmsg-2',
+      institutionId: 'orasoft',
+      channelId: 'ch-ora-bscs-class',
+      senderId: 'demo-teacher-ora-1',
+      senderName: 'Dr. Ayesha Siddiqui',
+      senderRole: 'teacher',
+      text: 'Reminder: Today’s Database Systems normalization walkthrough starts in Computer Lab. Updated ERD handout is available in the Classroom Hub.',
+      timestamp: new Date(Date.now() - 3600000 * 1.5).toISOString(),
+    },
+    {
+      id: 'cmsg-3',
+      institutionId: 'orasoft',
+      channelId: 'ch-ora-bscs-class',
+      senderId: 'demo-stu-ora-1',
+      senderName: 'Hamza Tariq',
+      senderRole: 'student',
+      text: 'Thank you Dr. Ayesha! Should we bring our B-Tree index lab submission to Room CS-204 or submit via Tasks?',
+      timestamp: new Date(Date.now() - 3600000 * 1.1).toISOString(),
+    },
+    {
+      id: 'cmsg-nuas-1',
+      institutionId: 'nust-tech',
+      channelId: 'ch-nuas-se',
+      senderId: 'admin-nust-tech',
+      senderName: 'NUAS Academic Office',
+      senderRole: 'admin',
+      text: 'Welcome to NUAS Google Workspace Hub. Distributed Systems lab teams are posted.',
+      timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
+    },
+  ];
+
+  const tasks: AcademicTask[] = [
+    {
+      id: 'task-ora-1',
+      institutionId: 'orasoft',
+      courseId: 'BSCS',
+      subjectId: 's1',
+      departmentId: 'dept-ora-cs',
+      teacherId: 'demo-teacher-ora-1',
+      teacherName: 'Dr. Ayesha Siddiqui',
+      title: 'AVL & B+ Tree Indexing Implementation',
+      description: 'Implement balanced tree insertion/range query benchmarks and attach latency report.',
+      category: 'lab_task',
+      dueDate: isoDay(2),
+      maxMarks: 20,
+      statusByStudent: { 'demo-stu-ora-1': 'in_progress', 'demo-stu-ora-2': 'pending' },
+      createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
+    },
+    {
+      id: 'task-ora-2',
+      institutionId: 'orasoft',
+      courseId: 'BSCS',
+      subjectId: 's2',
+      departmentId: 'dept-ora-cs',
+      teacherId: 'demo-teacher-ora-1',
+      teacherName: 'Dr. Ayesha Siddiqui',
+      title: 'BCNF Normalization & Query Optimizer Quiz',
+      description: 'Review functional dependencies and join cost models prior to Thursday assessment.',
+      category: 'quiz',
+      dueDate: isoDay(-1),
+      maxMarks: 15,
+      statusByStudent: { 'demo-stu-ora-1': 'completed', 'demo-stu-ora-2': 'pending' },
+      createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
+    },
+    {
+      id: 'task-ora-3',
+      institutionId: 'orasoft',
+      courseId: 'BSCS',
+      subjectId: 's4',
+      departmentId: 'dept-ora-cs',
+      teacherId: 'demo-teacher-ora-1',
+      teacherName: 'Dr. Ayesha Siddiqui',
+      title: 'A* Heuristic Pathfinding Capstone Project',
+      description: 'Submit clean TypeScript/Python solver with admissible heuristic proof.',
+      category: 'project',
+      dueDate: isoDay(6),
+      maxMarks: 50,
+      statusByStudent: { 'demo-stu-ora-1': 'pending' },
+      createdAt: new Date(Date.now() - 86400000).toISOString(),
+    },
+    {
+      id: 'task-nuas-1',
+      institutionId: 'nust-tech',
+      courseId: 'NUAS-SE',
+      subjectId: 's-nuas-1',
+      teacherId: 'demo-teacher-nuas-1',
+      teacherName: 'NUAS Faculty',
+      title: 'Raft Consensus Leader Election Lab',
+      description: 'Verify split-vote recovery under simulated packet loss.',
+      category: 'assignment',
+      dueDate: isoDay(3),
+      maxMarks: 25,
+      statusByStudent: { 'demo-stu-nuas-1': 'pending' },
+      createdAt: new Date().toISOString(),
+    },
+  ];
+
+  const classroomAnnouncements: ClassroomAnnouncement[] = [
+    {
+      id: 'cls-ann-1',
+      institutionId: 'orasoft',
+      courseId: 'BSCS',
+      authorName: 'Dr. Ayesha Siddiqui',
+      authorRole: 'teacher',
+      text: 'Week 11 lecture slides for Data Structures & Relational Query Plans are now live. Please review before Friday lab evaluation.',
+      createdAt: new Date(Date.now() - 86400000).toISOString(),
+    },
+    {
+      id: 'cls-ann-nuas-1',
+      institutionId: 'nust-tech',
+      courseId: 'NUAS-SE',
+      authorName: 'Dr. Raza Ali',
+      authorRole: 'teacher',
+      text: 'NUAS Distributed Systems midterm rubrics uploaded to Classroom Hub.',
+      createdAt: new Date(Date.now() - 86400000).toISOString(),
+    },
+  ];
+
+  const classroomMaterials: ClassroomMaterialItem[] = [
+    {
+      id: 'cls-mat-1',
+      institutionId: 'orasoft',
+      courseId: 'BSCS',
+      subjectId: 's1',
+      title: 'Module 04: Balanced Search Trees, Heaps & Amortized Complexity',
+      description: 'Lecture deck, worked recurrence examples, and benchmark starter code.',
+      topic: 'Data Structures',
+      attachmentType: 'slides',
+      postedBy: 'Dr. Ayesha Siddiqui',
+      postedAt: new Date(Date.now() - 86400000 * 3).toISOString(),
+    },
+    {
+      id: 'cls-mat-2',
+      institutionId: 'orasoft',
+      courseId: 'BSCS',
+      subjectId: 's2',
+      title: 'Database Systems Lab Manual: Transactions, Isolation Levels & Indexing',
+      description: 'SQL tuning walkthroughs, ACID anomaly matrices, and PostgreSQL EXPLAIN guide.',
+      topic: 'Database Systems',
+      attachmentType: 'lab',
+      postedBy: 'Dr. Ayesha Siddiqui',
+      postedAt: new Date(Date.now() - 86400000 * 2).toISOString(),
+    },
+    {
+      id: 'cls-mat-3',
+      institutionId: 'orasoft',
+      courseId: 'BSCS',
+      subjectId: 's4',
+      title: 'Artificial Intelligence: Informed Search, CSPs & MDP Foundations',
+      description: 'Annotated study guide covering A*, alpha-beta pruning, and Bellman equations.',
+      topic: 'Artificial Intelligence',
+      attachmentType: 'notes',
+      postedBy: 'Dr. Ayesha Siddiqui',
+      postedAt: new Date(Date.now() - 86400000).toISOString(),
+    },
+  ];
+
+  const classroomGrades: ClassroomGradeEntry[] = [
+    {
+      id: 'cgr-1',
+      institutionId: 'orasoft',
+      courseId: 'BSCS',
+      studentId: 'demo-stu-ora-1',
+      taskTitle: 'Midterm Practical Assessment',
+      score: 46,
+      maxScore: 50,
+      gradedAt: isoDay(-4),
+    },
+    {
+      id: 'cgr-2',
+      institutionId: 'orasoft',
+      courseId: 'BSCS',
+      studentId: 'demo-stu-ora-2',
+      taskTitle: 'Midterm Practical Assessment',
+      score: 41,
+      maxScore: 50,
+      gradedAt: isoDay(-4),
+    },
+  ];
+
+  const liveClasses: LiveClass[] = [
+    {
+      id: 'meet-ora-1',
+      institutionId: 'orasoft',
+      campusId: 'orasoft-main',
+      departmentId: 'dept-ora-cs',
+      subjectId: 's1',
+      teacherId: 'demo-teacher-ora-1',
+      teacherName: 'Dr. Ayesha Siddiqui',
+      title: 'Data Structures Live Problem-Solving Session',
+      course: 'BSCS',
+      sessionKind: 'online_class',
+      scheduledDate: today,
+      startTime: '15:00',
+      endTime: '16:00',
+      status: 'active',
+      startedAt: new Date().toISOString(),
+      meetLink: 'https://meet.google.com/ora-bscs-ds',
+      attendanceSessionEnabled: true,
+    },
+    {
+      id: 'meet-ora-2',
+      institutionId: 'orasoft',
+      campusId: 'orasoft-main',
+      departmentId: 'dept-ora-cs',
+      subjectId: 's4',
+      teacherId: 'demo-teacher-ora-1',
+      teacherName: 'Dr. Ayesha Siddiqui',
+      title: 'AI Research Seminar: Retrieval-Augmented Campus Agents',
+      course: 'BSCS',
+      sessionKind: 'seminar',
+      scheduledDate: isoDay(-2),
+      startTime: '14:00',
+      endTime: '15:00',
+      status: 'ended',
+      meetLink: 'https://meet.google.com/ora-ai-seminar',
+      recordingUrl: 'https://drive.google.com/file/d/seminar-recording-preview/view',
+      attendanceSessionEnabled: true,
+    },
+  ];
+
+  return {
+    events,
+    channels,
+    chatMessages,
+    tasks,
+    classroomAnnouncements,
+    classroomMaterials,
+    classroomGrades,
+    liveClasses,
+  };
+};
+
 

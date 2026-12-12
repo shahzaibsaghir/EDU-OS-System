@@ -6,6 +6,7 @@ import {
   SalesInquiry,
   User,
 } from '../../types';
+import { EduOSLogo } from '../EduOSLogo';
 import {
   Shield,
   Building2,
@@ -109,15 +110,12 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
   }, [inquiries, inquiryFilter]);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+    <div className="min-h-screen bg-[#F4F7FA] text-[#0B2239] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 bg-[#0B0F19] text-slate-300 flex-col justify-between border-r border-slate-800 sticky top-0 h-screen">
+      <aside className="hidden lg:flex w-64 shrink-0 bg-[#0B2239] text-slate-200 flex-col justify-between border-r border-white/10 sticky top-0 h-screen">
         <div className="p-6 space-y-6">
-          <div className="pb-5 border-b border-slate-800">
-            <p className="font-display text-base font-extrabold text-white tracking-tight">
-              Orasoft Cloud
-            </p>
-            <p className="text-xs text-sky-400 mt-1">Platform Super Admin</p>
+          <div className="pb-5 border-b border-white/10">
+            <EduOSLogo variant="compact" darkSurface={true} subtitle="Platform Super Admin" />
           </div>
 
           <nav className="space-y-1">
@@ -129,8 +127,8 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
                   onClick={() => setTab(item.id)}
                   className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-sky-500 text-slate-950 font-semibold'
-                      : 'text-slate-300 hover:bg-slate-900 hover:text-white'
+                      ? 'bg-[#0D9488] text-white font-semibold shadow-sm'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 truncate">
@@ -140,7 +138,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
                   {item.id === 'verification_queue' && pendingRequestsCount > 0 && (
                     <span
                       className={`font-mono text-xs tabular-nums ${
-                        active ? 'text-slate-950 font-bold' : 'text-sky-400 font-semibold'
+                        active ? 'text-white font-bold' : 'text-[#2DD4BF] font-semibold'
                       }`}
                     >
                       {pendingRequestsCount}
@@ -149,7 +147,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
                   {item.id === 'inquiries' && openInquiriesCount > 0 && (
                     <span
                       className={`font-mono text-xs tabular-nums ${
-                        active ? 'text-slate-950 font-bold' : 'text-amber-400 font-semibold'
+                        active ? 'text-white font-bold' : 'text-[#2DD4BF] font-semibold'
                       }`}
                     >
                       {openInquiriesCount}
@@ -161,14 +159,14 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
           </nav>
         </div>
 
-        <div className="p-6 border-t border-slate-800 space-y-3">
+        <div className="p-6 border-t border-white/10 space-y-3">
           <div className="text-xs">
             <p className="font-semibold text-white truncate">{superAdmin.name}</p>
-            <p className="text-slate-400 truncate">{superAdmin.email}</p>
+            <p className="text-teal-300/80 truncate">{superAdmin.email}</p>
           </div>
           <button
             onClick={onLogout}
-            className="w-full py-2 px-3 rounded-lg border border-slate-700 hover:bg-slate-900 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+            className="w-full py-2 px-3 rounded-lg border border-white/15 hover:bg-white/10 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
             <span>Sign Out</span>
@@ -180,21 +178,24 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar */}
         <header className="bg-white border-b border-slate-200 px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700"
+              className="lg:hidden p-2 rounded-lg border border-slate-200 text-[#0B2239]"
               aria-label="Toggle navigation"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
-            <span className="font-display text-sm sm:text-base font-bold text-slate-900 whitespace-nowrap">
-              Multi-Tenant Governance & Verification Console
+            <div className="lg:hidden">
+              <EduOSLogo variant="compact" subtitle="Super Admin" />
+            </div>
+            <span className="hidden lg:inline font-display text-base font-bold text-[#0B2239] whitespace-nowrap">
+              EduOS Multi-Tenant Governance &amp; Verification Console
             </span>
           </div>
 
           <div className="flex items-center gap-4 text-xs font-mono tabular-nums text-slate-600 shrink-0">
-            <span>{activeTenantsCount} Active Tenants</span>
+            <span className="text-[#0D9488] font-semibold">{activeTenantsCount} Active Tenants</span>
             <span aria-hidden="true">·</span>
             <span>{pendingRequestsCount} Pending Review</span>
           </div>
@@ -202,7 +203,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
 
         {/* Mobile Nav Drawer */}
         {mobileMenuOpen && (
-          <div className="lg:hidden bg-[#0B0F19] text-white p-4 space-y-1 border-b border-slate-800">
+          <div className="lg:hidden bg-[#0B2239] text-white p-4 space-y-1 border-b border-white/10">
             {SUPER_ADMIN_NAV.map((item) => (
               <button
                 key={item.id}
@@ -211,7 +212,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
                   setMobileMenuOpen(false);
                 }}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium ${
-                  tab === item.id ? 'bg-sky-500 text-slate-950 font-semibold' : 'text-slate-300'
+                  tab === item.id ? 'bg-[#0D9488] text-white font-semibold' : 'text-slate-300'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -222,7 +223,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
             ))}
             <button
               onClick={onLogout}
-              className="w-full mt-2 py-2 px-3 rounded-lg border border-slate-700 text-xs font-semibold flex items-center justify-center gap-2"
+              className="w-full mt-2 py-2 px-3 rounded-lg border border-white/15 text-xs font-semibold flex items-center justify-center gap-2"
             >
               <LogOut className="w-3.5 h-3.5" /> Sign Out
             </button>
@@ -251,10 +252,10 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <button
                   onClick={() => setTab('verification_queue')}
-                  className="bg-white border border-slate-200 hover:border-sky-600 rounded-xl p-5 text-left transition-colors"
+                  className="bg-white border border-slate-200 hover:border-[#0D9488] rounded-xl p-5 text-left transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Pending Verifications</p>
-                  <p className="font-display text-3xl font-extrabold font-mono tabular-nums text-sky-700 mt-2">
+                  <p className="font-display text-3xl font-extrabold font-mono tabular-nums text-[#0D9488] mt-2">
                     {pendingRequestsCount}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">Awaiting tenant provisioning</p>
@@ -262,10 +263,10 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
 
                 <button
                   onClick={() => setTab('tenants')}
-                  className="bg-white border border-slate-200 hover:border-sky-600 rounded-xl p-5 text-left transition-colors"
+                  className="bg-white border border-slate-200 hover:border-[#0D9488] rounded-xl p-5 text-left transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Verified Organizations</p>
-                  <p className="font-display text-3xl font-extrabold font-mono tabular-nums text-slate-900 mt-2">
+                  <p className="font-display text-3xl font-extrabold font-mono tabular-nums text-[#0B2239] mt-2">
                     {institutions.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">
@@ -275,10 +276,10 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
 
                 <button
                   onClick={() => setTab('inquiries')}
-                  className="bg-white border border-slate-200 hover:border-sky-600 rounded-xl p-5 text-left transition-colors"
+                  className="bg-white border border-slate-200 hover:border-[#0D9488] rounded-xl p-5 text-left transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Demo & Sales Pipeline</p>
-                  <p className="font-display text-3xl font-extrabold font-mono tabular-nums text-slate-900 mt-2">
+                  <p className="font-display text-3xl font-extrabold font-mono tabular-nums text-[#0B2239] mt-2">
                     {inquiries.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">{openInquiriesCount} Open requests</p>
@@ -286,7 +287,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
 
                 <div className="bg-white border border-slate-200 rounded-xl p-5 text-left">
                   <p className="text-xs font-medium text-slate-500">Managed Accounts</p>
-                  <p className="font-display text-3xl font-extrabold font-mono tabular-nums text-slate-900 mt-2">
+                  <p className="font-display text-3xl font-extrabold font-mono tabular-nums text-[#0B2239] mt-2">
                     {users.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">Provisioned across all tenants</p>
@@ -296,12 +297,12 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
               {/* Actionable Pending Requests Preview */}
               <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                 <div className="flex items-center justify-between gap-4">
-                  <h2 className="font-display text-lg font-bold text-slate-900">
+                  <h2 className="font-display text-lg font-bold text-[#0B2239]">
                     Pending Institution Verification Requests
                   </h2>
                   <button
                     onClick={() => setTab('verification_queue')}
-                    className="text-xs font-semibold text-sky-700 hover:underline whitespace-nowrap"
+                    className="text-xs font-semibold text-[#0D9488] hover:underline whitespace-nowrap"
                   >
                     Open Full Queue
                   </button>
@@ -668,7 +669,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div>
                           <div className="flex items-center gap-2 text-xs text-slate-500">
-                            <span className="font-semibold text-sky-700 uppercase">
+                            <span className="font-semibold text-[#0D9488] uppercase">
                               {inq.kind === 'demo' ? 'Demo Request' : 'Sales Inquiry'}
                             </span>
                             <span aria-hidden="true">·</span>
@@ -680,7 +681,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
                               Status: {inq.status}
                             </span>
                           </div>
-                          <h3 className="font-display text-lg font-bold text-slate-900 mt-1">
+                          <h3 className="font-display text-lg font-bold text-[#0B2239] mt-1">
                             {inq.institutionName}
                           </h3>
                           <p className="text-xs text-slate-600">
@@ -693,7 +694,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
                           {inq.kind === 'demo' && inq.status !== 'scheduled' && (
                             <button
                               onClick={() => onUpdateInquiryStatus(inq.id, 'scheduled')}
-                              className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold whitespace-nowrap"
+                              className="px-3.5 py-1.5 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-lg text-xs font-semibold whitespace-nowrap"
                             >
                               Mark Demo Scheduled
                             </button>

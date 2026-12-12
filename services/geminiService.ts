@@ -43,7 +43,7 @@ export const chatWithAIInstructor = async (message: string, history: any[]) => {
       message,
       history,
       systemInstruction:
-        'You are the Orasoft AI Instructor. You help students with technical concepts, career advice, and academic support in a friendly, encouraging manner.',
+        'You are the EduOS AI Instructor. You help students with technical concepts, career advice, and academic support in a friendly, encouraging manner.',
     }),
   });
   const data = await res.json();
@@ -59,7 +59,7 @@ export const getProResponse = async (message: string, imageBase64?: string) => {
       message,
       imageBase64,
       systemInstruction:
-        'You are the Orasoft Master Assistant. You use advanced reasoning to solve complex academic and administrative problems for Orasoft Institute. You can analyze images, explain code, and provide detailed career roadmaps.',
+        'You are the EduOS Master Assistant. You use advanced reasoning to solve complex academic and administrative problems for academic institutions on EduOS. You can analyze images, explain code, and provide detailed career roadmaps.',
     }),
   });
   const data = await res.json();
@@ -158,6 +158,13 @@ export const deleteKnowledgeDocument = async (id: string): Promise<boolean> => {
 
 // --- RAG AI STUDY ASSISTANT ---
 
+export interface StudyAssistantAcademicContext {
+  courseOutlines?: string[];
+  classroomMaterials?: string[];
+  assignmentsAndTasks?: string[];
+  academicCalendar?: string[];
+}
+
 export const queryStudyAssistant = async (payload: {
   query: string;
   institutionId?: string;
@@ -165,6 +172,7 @@ export const queryStudyAssistant = async (payload: {
   subjectId?: string;
   mode: StudyMode;
   history?: { role: 'user' | 'ai'; text: string }[];
+  academicContext?: StudyAssistantAcademicContext;
 }): Promise<{ answer: string; sources: StudySource[] }> => {
   const res = await fetch('/api/ai/study-assistant', {
     method: 'POST',

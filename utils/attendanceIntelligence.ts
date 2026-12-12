@@ -2,11 +2,34 @@ import {
   AttendanceRecord,
   AutomatedNotification,
   CheckpointType,
+  InstituteEvent,
   Subject,
   TimetableEntry,
   User,
   VerificationMethod,
 } from '../types';
+
+export const isHolidayEvent = (ev: InstituteEvent): boolean =>
+  Boolean(ev.blocksAttendance) ||
+  ev.type === 'holiday' ||
+  ev.type === 'public_holiday' ||
+  ev.type === 'national_holiday' ||
+  ev.type === 'university_closure';
+
+export const getActiveHolidayForDate = (
+  events: InstituteEvent[],
+  dateStr: string
+): InstituteEvent | null => {
+  const target = dateStr || new Date().toISOString().split('T')[0];
+  return (
+    events.find((ev) => {
+      if (!isHolidayEvent(ev)) return false;
+      const start = ev.date;
+      const end = ev.endDate || ev.date;
+      return target >= start && target <= end;
+    }) || null
+  );
+};
 
 export type DailyIntelligenceStatus =
   | 'Normal Attendance'

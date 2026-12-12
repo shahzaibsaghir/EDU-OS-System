@@ -42,18 +42,38 @@ import {
   Printer,
   Menu,
   X,
+  Command,
+  MessageSquare,
+  CheckSquare,
+  Video,
+  Calendar,
 } from 'lucide-react';
 
 import { MapPin, QrCode } from 'lucide-react';
 import { analyzeStudentDay } from '../../utils/attendanceIntelligence';
+import { EduOSLogo } from '../EduOSLogo';
+import { EduOSReportHeader, EduOSReportFooter } from '../EduOSReportHeader';
+import { EduOSWorkspaceProps } from '../workspace/eduosTypes';
+import { AcademicCommandCenter } from '../workspace/AcademicCommandCenter';
+import { GoogleClassroomHub } from '../workspace/GoogleClassroomHub';
+import { AcademicCalendarHub } from '../workspace/AcademicCalendarHub';
+import { UniversityChatHub } from '../workspace/UniversityChatHub';
+import { TasksAndAssignmentsHub } from '../workspace/TasksAndAssignmentsHub';
+import { OnlineMeetHub } from '../workspace/OnlineMeetHub';
 
 export type StudentNavTab =
   | 'dashboard'
+  | 'academic_command'
   | 'attendance'
   | 'timetable'
   | 'courses'
+  | 'classroom_hub'
+  | 'online_meet'
   | 'results'
   | 'assignments'
+  | 'tasks_hub'
+  | 'university_chat'
+  | 'academic_calendar'
   | 'leaves'
   | 'ai_assistant'
   | 'exam_prep'
@@ -86,15 +106,22 @@ interface StudentLayoutProps {
   onOpenAttendance: () => void;
   onOpenRegister: () => void;
   onLogout: () => void;
+  eduos?: EduOSWorkspaceProps;
 }
 
 const STUDENT_NAV: { id: StudentNavTab; label: string; icon: React.ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> },
+  { id: 'academic_command', label: 'Academic Command', icon: <Command className="w-4 h-4 shrink-0" /> },
   { id: 'attendance', label: 'My Attendance', icon: <CalendarCheck className="w-4 h-4 shrink-0" /> },
   { id: 'timetable', label: 'Timetable', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
   { id: 'courses', label: 'Courses', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
+  { id: 'classroom_hub', label: 'Classroom Hub', icon: <GraduationCap className="w-4 h-4 shrink-0" /> },
+  { id: 'online_meet', label: 'Online Meet', icon: <Video className="w-4 h-4 shrink-0" /> },
   { id: 'results', label: 'Results', icon: <Award className="w-4 h-4 shrink-0" /> },
   { id: 'assignments', label: 'Assignments', icon: <ClipboardList className="w-4 h-4 shrink-0" /> },
+  { id: 'tasks_hub', label: 'Tasks & Deadlines', icon: <CheckSquare className="w-4 h-4 shrink-0" /> },
+  { id: 'university_chat', label: 'University Chat', icon: <MessageSquare className="w-4 h-4 shrink-0" /> },
+  { id: 'academic_calendar', label: 'Academic Calendar', icon: <Calendar className="w-4 h-4 shrink-0" /> },
   { id: 'leaves', label: 'Leave Requests', icon: <CalendarOff className="w-4 h-4 shrink-0" /> },
   { id: 'ai_assistant', label: 'AI Study Assistant', icon: <Sparkles className="w-4 h-4 shrink-0" /> },
   { id: 'exam_prep', label: 'Exam Preparation', icon: <GraduationCap className="w-4 h-4 shrink-0" /> },
@@ -130,6 +157,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
   onOpenAttendance,
   onOpenRegister,
   onLogout,
+  eduos,
 }) => {
   const [activeTab, setActiveTab] = useState<StudentNavTab>('dashboard');
   const [examPrepSubTab, setExamPrepSubTab] = useState<'agent' | 'past_papers' | 'quiz'>('agent');
@@ -259,42 +287,30 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
   const activeLabel = STUDENT_NAV.find((i) => i.id === activeTab)?.label || 'Dashboard';
 
   return (
-    <div className="min-h-screen w-full bg-[#F4F7FB] text-slate-900 flex flex-col lg:flex-row">
+    <div className="min-h-screen w-full bg-[#F4F7FA] text-[#0B2239] flex flex-col lg:flex-row">
       {/* Mobile Header */}
-      <div className="lg:hidden bg-white border-b border-indigo-100 px-4 py-3 flex items-center justify-between sticky top-0 z-40 print:hidden">
-        <div className="flex items-center gap-2.5">
-          <GraduationCap className="w-5 h-5 text-indigo-700" />
-          <span className="font-bold text-slate-900 whitespace-nowrap">Student Academic Portal</span>
-        </div>
+      <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-40 print:hidden">
+        <EduOSLogo variant="compact" subtitle={institution?.shortCode || 'Student Portal'} />
         <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="p-2 rounded-lg text-slate-600 hover:bg-indigo-50"
+          className="p-2 rounded-lg text-[#0B2239] hover:bg-slate-100"
           aria-label="Toggle navigation"
         >
           {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
       </div>
 
-      {/* Light Scholarly Academic Rail (Distinct from dark Teacher/Admin rails) */}
+      {/* Clean Light Academic Rail with EduOS Branding */}
       <aside
         className={`${
           mobileMenuOpen ? 'fixed inset-0 z-50 flex' : 'hidden'
-        } lg:flex lg:w-64 lg:shrink-0 flex-col bg-white border-r border-indigo-100 print:hidden`}
+        } lg:flex lg:w-64 lg:shrink-0 flex-col bg-white border-r border-slate-200 print:hidden`}
       >
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-indigo-700 text-white flex items-center justify-center shrink-0">
-              <GraduationCap className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-sm font-extrabold text-slate-900 tracking-tight truncate max-w-[165px]">
-                {institution?.shortCode || 'Student'} Portal
-              </p>
-              <p className="text-xs text-indigo-600 font-medium truncate max-w-[165px]">
-                {institution?.name || 'Academic Learning'}
-              </p>
-            </div>
-          </div>
+          <EduOSLogo
+            variant="compact"
+            subtitle={institution?.shortCode ? `${institution.shortCode} · Student` : 'Student Portal'}
+          />
           {mobileMenuOpen && (
             <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden p-1.5 text-slate-400">
               <X className="w-5 h-5" />
@@ -303,15 +319,15 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
         </div>
 
         {/* Embedded Student Identity Card */}
-        <div className="m-4 p-3.5 bg-[#F4F7FB] border border-indigo-100 rounded-xl flex items-center gap-3">
+        <div className="m-4 p-3.5 bg-[#F4F7FA] border border-slate-200 rounded-xl flex items-center gap-3">
           <img
             src={user.pic || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name)}`}
             alt={user.name}
-            className="w-10 h-10 rounded-lg object-cover border border-indigo-200 shrink-0"
+            className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
           />
           <div className="min-w-0">
-            <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
-            <p className="text-xs text-indigo-700 font-mono truncate">
+            <p className="text-sm font-bold text-[#0B2239] truncate">{user.name}</p>
+            <p className="text-xs text-[#0D9488] font-mono truncate">
               {user.rollNo || 'ID Pending'} · {myCourse?.code || user.course || 'Program'}
             </p>
           </div>
@@ -329,11 +345,11 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                 }}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-indigo-700 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-indigo-50 hover:text-indigo-800'
+                    ? 'bg-[#0B2239] text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-[#F4F7FA] hover:text-[#0B2239]'
                 }`}
               >
-                {item.icon}
+                <span className={active ? 'text-[#2DD4BF]' : 'text-slate-400'}>{item.icon}</span>
                 <span className="truncate">{item.label}</span>
               </button>
             );
@@ -352,17 +368,17 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white/90 backdrop-blur border-b border-indigo-100 px-6 lg:px-10 h-16 flex items-center justify-between gap-6 sticky top-0 z-30 print:hidden">
+        <header className="bg-white/95 backdrop-blur border-b border-slate-200 px-6 lg:px-10 h-16 flex items-center justify-between gap-6 sticky top-0 z-30 print:hidden">
           <div className="flex items-center gap-2 text-sm min-w-0">
-            <span className="text-indigo-600 font-semibold whitespace-nowrap truncate max-w-[220px]">
-              {institution?.name || 'Academic Workspace'}
+            <span className="text-[#0D9488] font-semibold whitespace-nowrap truncate max-w-[220px]">
+              {institution?.name || 'EduOS Student Portal'}
             </span>
             <span className="text-slate-300">/</span>
-            <span className="font-bold text-slate-900 truncate">{activeLabel}</span>
+            <span className="font-bold text-[#0B2239] truncate">{activeLabel}</span>
           </div>
           <button
             onClick={onOpenAttendance}
-            className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            className="px-4 py-2 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
           >
             <Camera className="w-3.5 h-3.5" /> Check-In Attendance
           </button>
@@ -373,15 +389,15 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
           {activeTab === 'dashboard' && (
             <div className="space-y-8">
               {/* Scholarly Welcome & Progress Banner */}
-              <div className="bg-indigo-900 text-white rounded-2xl p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="bg-[#0B2239] text-white rounded-2xl p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                 <div className="space-y-2 max-w-xl">
-                  <p className="text-xs font-semibold text-sky-300">
+                  <p className="text-xs font-semibold text-[#2DD4BF]">
                     {myCourse?.title || user.course || 'Academic Program'} · {user.semester || '1st'} Semester
                   </p>
                   <h1 className="text-2xl lg:text-3xl font-extrabold tracking-tight">
                     Good to see you, {user.name}
                   </h1>
-                  <p className="text-sm text-indigo-100">
+                  <p className="text-sm text-slate-300">
                     Review your upcoming lectures, track pending coursework, and study with your AI-powered course notes.
                   </p>
                 </div>
@@ -389,7 +405,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                 <div className="flex flex-wrap gap-3 shrink-0">
                   <button
                     onClick={() => setActiveTab('ai_assistant')}
-                    className="px-4 py-2.5 bg-sky-500 hover:bg-sky-400 text-white rounded-xl text-xs font-semibold transition-colors whitespace-nowrap"
+                    className="px-4 py-2.5 bg-[#0D9488] hover:bg-[#14B8A6] text-white rounded-xl text-xs font-semibold transition-colors whitespace-nowrap"
                   >
                     Open AI Study Assistant
                   </button>
@@ -406,10 +422,10 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
                 <button
                   onClick={() => setActiveTab('attendance')}
-                  className="bg-white border border-indigo-100 rounded-xl p-5 text-left hover:border-indigo-400 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Attendance %</p>
-                  <p className="text-3xl font-bold text-indigo-700 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0B2239] font-mono tabular-nums mt-2">
                     {attendancePct}%
                   </p>
                   <p className="text-xs text-slate-500 mt-2">{myAttendance.length} logged scans</p>
@@ -417,10 +433,10 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
 
                 <button
                   onClick={() => setActiveTab('timetable')}
-                  className="bg-white border border-indigo-100 rounded-xl p-5 text-left hover:border-indigo-400 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Upcoming Classes</p>
-                  <p className="text-3xl font-bold text-slate-900 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0B2239] font-mono tabular-nums mt-2">
                     {upcomingClasses.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">For {todayName}</p>
@@ -428,7 +444,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
 
                 <button
                   onClick={() => setActiveTab('assignments')}
-                  className="bg-white border border-indigo-100 rounded-xl p-5 text-left hover:border-indigo-400 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Assignments Due</p>
                   <p className="text-3xl font-bold text-amber-600 font-mono tabular-nums mt-2">
@@ -439,10 +455,10 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
 
                 <button
                   onClick={() => setActiveTab('exam_prep')}
-                  className="bg-white border border-indigo-100 rounded-xl p-5 text-left hover:border-indigo-400 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Exam Schedule</p>
-                  <p className="text-3xl font-bold text-sky-700 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0D9488] font-mono tabular-nums mt-2">
                     {examEvents.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2 truncate">
@@ -450,9 +466,9 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                   </p>
                 </button>
 
-                <div className="bg-white border border-indigo-100 rounded-xl p-5 text-left">
+                <div className="bg-white border border-slate-200 rounded-xl p-5 text-left">
                   <p className="text-xs font-medium text-slate-500">Recent Notifications</p>
-                  <p className="text-3xl font-bold text-emerald-700 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0D9488] font-mono tabular-nums mt-2">
                     {recentNotifications.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">Campus alerts & notices</p>
@@ -461,12 +477,12 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
 
               {/* Asymmetric Learning Agenda */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-7 bg-white border border-indigo-100 rounded-xl p-6 space-y-5">
+                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                    <h2 className="text-base font-bold text-slate-900">Today's Timetable & Due Coursework</h2>
+                    <h2 className="text-base font-bold text-[#0B2239]">Today's Timetable & Due Coursework</h2>
                     <button
                       onClick={() => setActiveTab('timetable')}
-                      className="text-xs font-semibold text-indigo-700 hover:underline whitespace-nowrap"
+                      className="text-xs font-semibold text-[#0D9488] hover:underline whitespace-nowrap"
                     >
                       Full Timetable
                     </button>
@@ -534,25 +550,41 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
           {/* ==================== 2. MY ATTENDANCE ==================== */}
           {activeTab === 'attendance' && (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="hidden print:block">
+                <EduOSReportHeader
+                  institutionName={institution?.name}
+                  reportTitle="Student 3-Level Attendance Transcript"
+                  reportSubtitle={`${user.name} (${user.rollNo || user.id}) · ${myCourse?.title || user.course || 'Program'}`}
+                  generatedBy={user.name}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
                 <div>
-                  <h1 className="text-2xl font-bold text-slate-900">My 3-Level Attendance</h1>
+                  <h1 className="text-2xl font-bold text-[#0B2239]">My 3-Level Attendance</h1>
                   <p className="text-sm text-slate-500">
                     Campus gate entry, subject lectures, campus exits, and last seen checkpoint.
                   </p>
                 </div>
-                <button
-                  onClick={onOpenAttendance}
-                  className="px-4 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-semibold flex items-center gap-2"
-                >
-                  <Camera className="w-4 h-4" /> Scan Biometric Checkpoint
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => window.print()}
+                    className="px-4 py-2.5 bg-white border border-slate-200 hover:border-[#0D9488] text-[#0B2239] rounded-lg text-xs font-semibold flex items-center gap-2"
+                  >
+                    <Printer className="w-4 h-4 text-[#0D9488]" /> Export Attendance PDF
+                  </button>
+                  <button
+                    onClick={onOpenAttendance}
+                    className="px-4 py-2.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold flex items-center gap-2"
+                  >
+                    <Camera className="w-4 h-4" /> Scan Biometric Checkpoint
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-indigo-100 rounded-xl p-5">
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <p className="text-xs text-slate-500">Attendance Rate</p>
-                  <p className="text-2xl font-bold font-mono tabular-nums text-indigo-700 mt-1">{attendancePct}%</p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-[#0B2239] mt-1">{attendancePct}%</p>
                 </div>
                 <div className="bg-white border border-indigo-100 rounded-xl p-5">
                   <p className="text-xs text-slate-500">Today Intelligence Status</p>
@@ -636,7 +668,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                   </div>
                   <button
                     type="submit"
-                    className="px-4 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                    className="px-4 py-2.5 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <QrCode className="w-4 h-4" /> Verify QR Check-In
                   </button>
@@ -712,6 +744,9 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                     )}
                   </tbody>
                 </table>
+              </div>
+              <div className="hidden print:block">
+                <EduOSReportFooter institutionName={institution?.name} />
               </div>
             </div>
           )}
@@ -872,11 +907,11 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
             <div className="space-y-6">
               {viewingCert && (
                 <div className="fixed inset-0 z-[150] bg-black/75 flex items-center justify-center p-4">
-                  <div className="bg-white w-full max-w-3xl rounded-2xl p-10 text-center relative border border-slate-200">
+                  <div className="bg-white w-full max-w-3xl rounded-2xl p-10 text-center relative border-2 border-[#0B2239]/20">
                     <div className="flex justify-end gap-3 mb-6 print:hidden">
                       <button
                         onClick={() => window.print()}
-                        className="px-4 py-2 bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                        className="px-4 py-2 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
                       >
                         <Printer className="w-3.5 h-3.5" /> Print PDF
                       </button>
@@ -887,15 +922,21 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                         Close
                       </button>
                     </div>
-                    <p className="text-sm font-semibold text-indigo-700">Orasoft Training Institute</p>
-                    <h2 className="text-3xl font-extrabold text-slate-900 mt-2">Certificate of Achievement</h2>
-                    <p className="text-slate-500 mt-6">This certifies that</p>
-                    <p className="text-4xl font-extrabold text-indigo-900 mt-2">{user.name}</p>
-                    <p className="text-lg font-bold text-slate-800 mt-4">{viewingCert.title}</p>
-                    <p className="text-sm text-slate-500 mt-2">{viewingCert.description}</p>
-                    <p className="text-xs font-mono text-slate-400 mt-8">
-                      Issued {new Date(viewingCert.issueDate).toLocaleDateString()} · ID {viewingCert.id}
-                    </p>
+                    <div className="text-left">
+                      <EduOSReportHeader
+                        institutionName={institution?.name || 'EduOS Accredited Institution'}
+                        reportTitle="Official Certificate of Achievement"
+                        reportSubtitle={`Certificate ID: ${viewingCert.id}`}
+                        dateLabel={new Date(viewingCert.issueDate).toLocaleDateString()}
+                      />
+                    </div>
+                    <div className="py-6">
+                      <p className="text-slate-500 text-sm">This certifies that</p>
+                      <p className="text-4xl font-extrabold text-[#0B2239] mt-2">{user.name}</p>
+                      <p className="text-lg font-bold text-[#0D9488] mt-4">{viewingCert.title}</p>
+                      <p className="text-sm text-slate-600 mt-2 max-w-xl mx-auto">{viewingCert.description}</p>
+                    </div>
+                    <EduOSReportFooter institutionName={institution?.name} />
                   </div>
                 </div>
               )}
@@ -981,7 +1022,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                         ) : (
                           <button
                             onClick={() => handleTurnInAssignment(a.id)}
-                            className="px-4 py-2 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-semibold"
+                            className="px-4 py-2 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold"
                           >
                             Submit Assignment
                           </button>
@@ -1054,7 +1095,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                 {leaveNotice && <p className="text-xs font-semibold text-emerald-700">{leaveNotice}</p>}
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-semibold"
+                  className="px-5 py-2.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold"
                 >
                   Submit Request
                 </button>
@@ -1091,7 +1132,15 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
 
           {/* ==================== 8. AI STUDY ASSISTANT ==================== */}
           {activeTab === 'ai_assistant' && (
-            <AIStudyAssistant user={user} courses={courses} subjects={subjects} documents={documents} />
+            <AIStudyAssistant
+              user={user}
+              courses={courses}
+              subjects={subjects}
+              documents={documents}
+              tasks={eduos?.academicTasks}
+              classroomMaterials={eduos?.classroomMaterials}
+              events={events}
+            />
           )}
 
           {/* ==================== 9. EXAM PREPARATION ==================== */}
@@ -1167,7 +1216,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                 </div>
                 <button
                   onClick={onOpenRegister}
-                  className="px-4 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-semibold"
+                  className="px-4 py-2.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold"
                 >
                   Edit Profile & Face Photo
                 </button>
@@ -1217,6 +1266,127 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
                 </div>
               </div>
             </div>
+          )}
+          {/* ==================== EDUOS GOOGLE WORKSPACE HUBS ==================== */}
+          {eduos && activeTab === 'academic_command' && (
+            <AcademicCommandCenter
+              institutionName={institution?.name || 'Academic Portal'}
+              currentUser={user}
+              users={[user]}
+              courses={courses}
+              subjects={subjects}
+              timetable={timetable}
+              events={events}
+              liveClasses={liveClasses}
+              tasks={eduos.academicTasks}
+              attendance={attendance}
+              activeHoliday={eduos.activeHoliday}
+              onNavigate={(nextTab) => setActiveTab(nextTab as StudentNavTab)}
+            />
+          )}
+
+          {eduos && activeTab === 'classroom_hub' && (
+            <GoogleClassroomHub
+              institutionId={institution?.id || user.institutionId || 'orasoft'}
+              institutionName={institution?.name || 'Academic Portal'}
+              currentUser={user}
+              users={[user]}
+              courses={courses}
+              subjects={subjects}
+              announcements={eduos.classroomAnnouncements}
+              materials={eduos.classroomMaterials}
+              tasks={eduos.academicTasks}
+              grades={eduos.classroomGrades}
+              workspaceConfig={eduos.workspaceConfig}
+              onLinkCourseClassroom={eduos.onLinkCourseClassroom}
+              onAddAnnouncement={eduos.onAddClassroomAnnouncement}
+              onAddMaterial={eduos.onAddClassroomMaterial}
+              onAddGradeEntry={eduos.onAddClassroomGrade}
+              onImportClassroomTasks={eduos.onImportClassroomTasks}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {eduos && activeTab === 'online_meet' && (
+            <OnlineMeetHub
+              institutionId={institution?.id || user.institutionId || 'orasoft'}
+              institutionName={institution?.name || 'Academic Portal'}
+              currentUser={user}
+              courses={courses}
+              subjects={subjects}
+              liveClasses={liveClasses}
+              workspaceConfig={eduos.workspaceConfig}
+              activeHoliday={eduos.activeHoliday}
+              onCreateSession={eduos.onCreateMeetSession}
+              onUpdateSession={eduos.onUpdateMeetSession}
+              onAddCalendarEvent={eduos.onAddCalendarEvent}
+              onBroadcastNotification={eduos.onBroadcastNotification}
+              onJoinAndMarkAttendance={eduos.onJoinMeetAndMarkAttendance}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {eduos && activeTab === 'tasks_hub' && (
+            <TasksAndAssignmentsHub
+              institutionId={institution?.id || user.institutionId || 'orasoft'}
+              institutionName={institution?.name || 'Academic Portal'}
+              currentUser={user}
+              courses={courses}
+              subjects={subjects}
+              tasks={eduos.academicTasks}
+              workspaceConfig={eduos.workspaceConfig}
+              onAddTask={eduos.onAddAcademicTask}
+              onToggleTaskStatus={eduos.onToggleTaskStatus}
+              onLinkTaskGoogle={eduos.onLinkTaskGoogle}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {eduos && activeTab === 'university_chat' && (
+            <UniversityChatHub
+              institutionId={institution?.id || user.institutionId || 'orasoft'}
+              institutionName={institution?.name || 'Academic Portal'}
+              currentUser={user}
+              users={[user]}
+              courses={courses}
+              faculties={institution?.faculties || []}
+              departments={institution?.departments || []}
+              channels={eduos.chatChannels}
+              messages={eduos.chatMessages}
+              workspaceConfig={eduos.workspaceConfig}
+              onCreateChannel={eduos.onCreateChatChannel}
+              onSendMessage={eduos.onSendChatMessage}
+              onLinkChannelGoogleSpace={eduos.onLinkChannelGoogleSpace}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {eduos && activeTab === 'academic_calendar' && (
+            <AcademicCalendarHub
+              institutionId={institution?.id || user.institutionId || 'orasoft'}
+              institutionName={institution?.name || 'Academic Portal'}
+              events={events}
+              faculties={institution?.faculties || []}
+              departments={institution?.departments || []}
+              workspaceConfig={eduos.workspaceConfig}
+              canManageCalendar={false}
+              currentUserId={user.id}
+              onAddEvent={eduos.onAddCalendarEvent}
+              onDeleteEvent={eduos.onDeleteCalendarEvent}
+              onMarkEventSynced={eduos.onMarkEventSynced}
+              onImportGoogleEvents={eduos.onImportGoogleEvents}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
           )}
         </main>
       </div>

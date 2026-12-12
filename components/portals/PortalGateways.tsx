@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Institution, Role, User } from '../../types';
+import { EduOSLogo } from '../EduOSLogo';
 import {
   GraduationCap,
   BookOpenCheck,
@@ -94,26 +95,30 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB] text-slate-900 flex flex-col items-center justify-center px-4 py-12">
+    <div className="min-h-screen bg-[#F4F7FA] text-[#0B2239] flex flex-col items-center justify-center px-4 py-12">
       <div className="w-full max-w-lg space-y-6">
         <button
           onClick={() => onNavigate('/portals')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-700 hover:text-indigo-900"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B2239] hover:text-[#0D9488] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Portal Selection
         </button>
 
-        <div className="bg-white border border-indigo-100 rounded-2xl p-8 space-y-6 shadow-sm">
-          <div className="flex items-center gap-4 border-b border-slate-100 pb-5">
-            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
-              <GraduationCap className="w-6 h-6" />
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 space-y-6 shadow-sm">
+          <div className="pb-2 border-b border-slate-100">
+            <EduOSLogo variant="gateway" subtitle="Student Academic & AI Learning Workspace" />
+          </div>
+
+          <div className="flex items-center gap-3.5 border-b border-slate-100 pb-4">
+            <div className="w-11 h-11 rounded-xl bg-[#0B2239] text-[#2DD4BF] flex items-center justify-center shrink-0">
+              <GraduationCap className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-2xl font-extrabold text-slate-900 tracking-tight">
-                Student Portal
+              <h1 className="font-display text-xl font-extrabold text-[#0B2239] tracking-tight">
+                Student Portal Sign In
               </h1>
               <p className="text-xs text-slate-500 mt-0.5">
-                Institution-Controlled Academic & AI Learning Workspace
+                Institution-Controlled Campus &amp; Classroom Workspace
               </p>
             </div>
           </div>
@@ -134,7 +139,7 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
                 setSelectedInstId(e.target.value);
                 setError(null);
               }}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:border-indigo-500"
+              className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm font-medium outline-none focus:border-[#0D9488]"
             >
               {institutions.map((inst) => (
                 <option key={inst.id} value={inst.id}>
@@ -155,7 +160,7 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
                   placeholder="Issued by your University Admin"
                   value={studentId}
                   onChange={(e) => setStudentId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500"
+                  className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm outline-none focus:border-[#0D9488]"
                 />
               </div>
               <div>
@@ -165,12 +170,12 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
                   placeholder="Enter institution-issued password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500"
+                  className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm outline-none focus:border-[#0D9488]"
                 />
               </div>
               <button
                 type="submit"
-                className="w-full py-3 bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl text-sm font-semibold transition-colors"
+                className="w-full py-3 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-sm font-semibold transition-colors"
               >
                 Access Student Portal
               </button>
@@ -186,7 +191,7 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
                   placeholder="Full registered name"
                   value={quickName}
                   onChange={(e) => setQuickName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500"
+                  className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm outline-none focus:border-[#0D9488]"
                 />
               </div>
               <div>
@@ -198,12 +203,12 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
                   placeholder="e.g. OR-1024"
                   value={uniqueId}
                   onChange={(e) => setUniqueId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono outline-none focus:border-indigo-500"
+                  className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm font-mono outline-none focus:border-[#0D9488]"
                 />
               </div>
               <button
                 type="submit"
-                className="w-full py-3 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-sm font-semibold transition-colors"
+                className="w-full py-3 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-xl text-sm font-semibold transition-colors"
               >
                 Continue to Student Portal
               </button>
@@ -218,15 +223,15 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
                   setMode(mode === 'login' ? 'quick' : 'login');
                   setError(null);
                 }}
-                className="text-indigo-700 hover:underline"
+                className="text-[#0D9488] hover:underline"
               >
                 {mode === 'login'
                   ? 'Verify with Name + Student Unique ID'
                   : 'Sign in with Student ID & Password'}
               </button>
             </div>
-            <div className="flex items-start gap-2 text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-100">
-              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 text-xs text-slate-500 bg-[#F4F7FA] p-3 rounded-xl border border-slate-200/70">
+              <Lock className="w-3.5 h-3.5 text-[#0D9488] shrink-0 mt-0.5" />
               <span>
                 Self-registration is disabled. Student accounts are provisioned solely by your University Administrator.
               </span>
@@ -287,26 +292,34 @@ export const TeacherGateway: React.FC<GatewayLoginProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center px-4 py-12">
+    <div className="min-h-screen bg-[#0B2239] text-slate-100 flex flex-col items-center justify-center px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <button
           onClick={() => onNavigate('/portals')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-orange-400 hover:text-orange-300"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-teal-300 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Portal Selection
         </button>
 
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-8 space-y-6">
-          <div className="flex items-center gap-4 border-b border-zinc-800 pb-5">
-            <div className="w-12 h-12 rounded-xl bg-orange-600/20 text-orange-400 flex items-center justify-center shrink-0">
-              <BookOpenCheck className="w-6 h-6" />
+        <div className="bg-[#0F2C4A] border border-white/10 rounded-2xl p-8 space-y-6 shadow-xl">
+          <div className="pb-2 border-b border-white/10">
+            <EduOSLogo
+              variant="gateway"
+              darkSurface={true}
+              subtitle="Classroom Snap & Faculty Instruction Hub"
+            />
+          </div>
+
+          <div className="flex items-center gap-3.5 border-b border-white/10 pb-4">
+            <div className="w-11 h-11 rounded-xl bg-[#0D9488]/20 text-[#2DD4BF] flex items-center justify-center shrink-0">
+              <BookOpenCheck className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-2xl font-extrabold text-white tracking-tight">
-                Teacher Portal
+              <h1 className="font-display text-xl font-extrabold text-white tracking-tight">
+                Teacher Portal Sign In
               </h1>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Classroom Snap & Knowledge Base Workspace
+              <p className="text-xs text-slate-300 mt-0.5">
+                Subject Attendance &amp; Academic Knowledge Workspace
               </p>
             </div>
           </div>
@@ -319,7 +332,7 @@ export const TeacherGateway: React.FC<GatewayLoginProps> = ({
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-200 mb-1">
                 Verified Institution
               </label>
               <select
@@ -328,7 +341,7 @@ export const TeacherGateway: React.FC<GatewayLoginProps> = ({
                   setSelectedInstId(e.target.value);
                   setError(null);
                 }}
-                className="w-full px-3.5 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white outline-none focus:border-orange-500"
+                className="w-full px-3.5 py-2.5 bg-[#0B2239] border border-white/15 rounded-xl text-sm text-white outline-none focus:border-[#14B8A6]"
               >
                 {institutions.map((inst) => (
                   <option key={inst.id} value={inst.id}>
@@ -339,7 +352,7 @@ export const TeacherGateway: React.FC<GatewayLoginProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-200 mb-1">
                 Teacher ID / Faculty Email
               </label>
               <input
@@ -348,32 +361,32 @@ export const TeacherGateway: React.FC<GatewayLoginProps> = ({
                 placeholder="Issued by University Admin"
                 value={teacherId}
                 onChange={(e) => setTeacherId(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-mono text-white outline-none focus:border-orange-500"
+                className="w-full px-3.5 py-2.5 bg-[#0B2239] border border-white/15 rounded-xl text-sm font-mono text-white outline-none focus:border-[#14B8A6]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Password</label>
+              <label className="block text-xs font-semibold text-slate-200 mb-1">Password</label>
               <input
                 type="password"
                 required
                 placeholder="Enter password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white outline-none focus:border-orange-500"
+                className="w-full px-3.5 py-2.5 bg-[#0B2239] border border-white/15 rounded-xl text-sm text-white outline-none focus:border-[#14B8A6]"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full py-3 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-sm font-semibold transition-colors"
+              className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] text-white rounded-xl text-sm font-semibold transition-colors"
             >
               Access Teacher Portal
             </button>
           </form>
 
-          <div className="pt-3 border-t border-zinc-800 flex items-start gap-2 text-xs text-zinc-400">
-            <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
+          <div className="pt-3 border-t border-white/10 flex items-start gap-2 text-xs text-slate-300">
+            <Lock className="w-3.5 h-3.5 text-[#2DD4BF] shrink-0 mt-0.5" />
             <span>
               Faculty accounts cannot be self-created. Contact your University Administrator to provision credentials.
             </span>
@@ -432,25 +445,31 @@ export const StaffGateway: React.FC<GatewayLoginProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col items-center justify-center px-4 py-12">
+    <div className="min-h-screen bg-[#F4F7FA] text-[#0B2239] flex flex-col items-center justify-center px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <button
           onClick={() => onNavigate('/portals')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B2239] hover:text-[#0D9488] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Portal Selection
         </button>
 
         <div className="bg-white border border-slate-200 rounded-2xl p-8 space-y-6 shadow-sm">
-          <div className="flex items-center gap-4 border-b border-slate-100 pb-5">
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <Briefcase className="w-6 h-6" />
+          <div className="pb-2 border-b border-slate-100">
+            <EduOSLogo variant="gateway" subtitle="Campus Operations & Gate Scanner Desk" />
+          </div>
+
+          <div className="flex items-center gap-3.5 border-b border-slate-100 pb-4">
+            <div className="w-11 h-11 rounded-xl bg-[#0B2239] text-[#2DD4BF] flex items-center justify-center shrink-0">
+              <Briefcase className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-2xl font-extrabold text-slate-900 tracking-tight">
-                Staff Portal
+              <h1 className="font-display text-xl font-extrabold text-[#0B2239] tracking-tight">
+                Staff Portal Sign In
               </h1>
-              <p className="text-xs text-slate-500 mt-0.5">Campus Office Administration</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Campus Entry Gate &amp; Office Administration
+              </p>
             </div>
           </div>
 
@@ -471,7 +490,7 @@ export const StaffGateway: React.FC<GatewayLoginProps> = ({
                   setSelectedInstId(e.target.value);
                   setError(null);
                 }}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:border-emerald-600"
+                className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm font-medium outline-none focus:border-[#0D9488]"
               >
                 {institutions.map((inst) => (
                   <option key={inst.id} value={inst.id}>
@@ -491,7 +510,7 @@ export const StaffGateway: React.FC<GatewayLoginProps> = ({
                 placeholder="Issued by University Admin"
                 value={staffId}
                 onChange={(e) => setStaffId(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono outline-none focus:border-emerald-600"
+                className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm font-mono outline-none focus:border-[#0D9488]"
               />
             </div>
 
@@ -503,20 +522,20 @@ export const StaffGateway: React.FC<GatewayLoginProps> = ({
                 placeholder="Enter staff password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-emerald-600"
+                className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm outline-none focus:border-[#0D9488]"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-sm font-semibold transition-colors"
+              className="w-full py-3 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-sm font-semibold transition-colors"
             >
               Access Staff Portal
             </button>
           </form>
 
           <div className="pt-3 border-t border-slate-100 flex items-start gap-2 text-xs text-slate-500">
-            <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+            <Lock className="w-3.5 h-3.5 text-[#0D9488] shrink-0 mt-0.5" />
             <span>
               Office staff credentials are issued exclusively by your University Administrator.
             </span>
@@ -577,7 +596,10 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
       return;
     }
 
-    if ((uname === 'admin' || uname === 'admin@orasoft.edu') && password === 'admin123') {
+    if (
+      (uname === 'admin' || uname === 'admin@orasoft.edu' || uname === 'admin@eduos.edu') &&
+      password === 'admin123'
+    ) {
       onAuthenticateAdmin({
         id: `admin-${selectedOrgId}`,
         institutionId: selectedOrgId,
@@ -594,26 +616,34 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center px-4 py-12">
+    <div className="min-h-screen bg-[#0B2239] text-slate-100 flex flex-col items-center justify-center px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <button
           onClick={() => onNavigate('/portals')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-amber-400 hover:text-amber-300"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-teal-300 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Portal Selection
         </button>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 space-y-6">
-          <div className="flex items-center gap-4 border-b border-slate-800 pb-5">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-6 h-6" />
+        <div className="bg-[#0F2C4A] border border-white/10 rounded-2xl p-8 space-y-6 shadow-xl">
+          <div className="pb-2 border-b border-white/10">
+            <EduOSLogo
+              variant="gateway"
+              darkSurface={true}
+              subtitle="Authorized University Control Center"
+            />
+          </div>
+
+          <div className="flex items-center gap-3.5 border-b border-white/10 pb-4">
+            <div className="w-11 h-11 rounded-xl bg-[#0D9488]/20 text-[#2DD4BF] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-2xl font-extrabold text-white tracking-tight">
+              <h1 className="font-display text-xl font-extrabold text-white tracking-tight">
                 University Admin Portal
               </h1>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Authorized Institution Control Center
+              <p className="text-xs text-slate-300 mt-0.5">
+                Multi-Campus Governance &amp; Institutional Operations
               </p>
             </div>
           </div>
@@ -626,7 +656,7 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-200 mb-1">
                 Verified Organization
               </label>
               <select
@@ -635,7 +665,7 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
                   setSelectedOrgId(e.target.value);
                   setError(null);
                 }}
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white outline-none focus:border-amber-500"
+                className="w-full px-3.5 py-2.5 bg-[#0B2239] border border-white/15 rounded-xl text-sm text-white outline-none focus:border-[#14B8A6]"
               >
                 {institutions.map((inst) => (
                   <option key={inst.id} value={inst.id}>
@@ -645,7 +675,7 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-200 mb-1">
                 University Admin Username or Email
               </label>
               <input
@@ -654,52 +684,52 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
                 placeholder="admin"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white outline-none focus:border-amber-500"
+                className="w-full px-3.5 py-2.5 bg-[#0B2239] border border-white/15 rounded-xl text-sm text-white outline-none focus:border-[#14B8A6]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Password</label>
+              <label className="block text-xs font-semibold text-slate-200 mb-1">Password</label>
               <input
                 type="password"
                 required
                 placeholder="Enter administrator password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white outline-none focus:border-amber-500"
+                className="w-full px-3.5 py-2.5 bg-[#0B2239] border border-white/15 rounded-xl text-sm text-white outline-none focus:border-[#14B8A6]"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-sm font-bold transition-colors"
+              className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] text-white rounded-xl text-sm font-bold transition-colors"
             >
               Access Control Center
             </button>
           </form>
 
-          <div className="pt-4 border-t border-slate-800 space-y-2.5 text-center">
-            <p className="text-xs text-slate-400">
+          <div className="pt-4 border-t border-white/10 space-y-2.5 text-center">
+            <p className="text-xs text-slate-300">
               University not provisioned yet? Institutions require Platform Super Admin verification.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => onNavigate('/request-access')}
-                className="text-amber-400 hover:underline"
+                className="text-teal-300 hover:underline"
               >
                 Request Institution Access
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/book-demo')}
-                className="text-slate-300 hover:underline"
+                className="text-slate-200 hover:underline"
               >
                 Book Demo
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/super-admin')}
-                className="text-sky-400 hover:underline"
+                className="text-teal-200 hover:underline"
               >
                 Platform Super Admin
               </button>
@@ -749,13 +779,15 @@ export const SuperAdminGateway: React.FC<SuperAdminGatewayProps> = ({
     }
 
     if (
-      (uname === 'superadmin' || uname === 'superadmin@orasoft.cloud') &&
+      (uname === 'superadmin' ||
+        uname === 'superadmin@orasoft.cloud' ||
+        uname === 'superadmin@eduos.cloud') &&
       password === 'superadmin123'
     ) {
       onAuthenticateSuperAdmin({
         id: 'platform-super-admin',
         name: 'Platform Super Admin',
-        email: 'superadmin@orasoft.cloud',
+        email: uname === 'superadmin@orasoft.cloud' ? 'superadmin@orasoft.cloud' : 'superadmin@eduos.cloud',
         role: 'super_admin',
         profileComplete: true,
         status: 'active',
@@ -767,26 +799,34 @@ export const SuperAdminGateway: React.FC<SuperAdminGatewayProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#060913] text-slate-100 flex flex-col items-center justify-center px-4 py-12">
+    <div className="min-h-screen bg-[#071729] text-slate-100 flex flex-col items-center justify-center px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <button
           onClick={() => onNavigate('/portals')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-sky-400 hover:text-sky-300"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-teal-300 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Portal Directory
         </button>
 
-        <div className="bg-[#0B101D] border border-slate-800 rounded-2xl p-8 space-y-6">
-          <div className="flex items-center gap-4 border-b border-slate-800 pb-5">
-            <div className="w-12 h-12 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
-              <Shield className="w-6 h-6" />
+        <div className="bg-[#0B2239] border border-white/10 rounded-2xl p-8 space-y-6 shadow-xl">
+          <div className="pb-2 border-b border-white/10">
+            <EduOSLogo
+              variant="gateway"
+              darkSurface={true}
+              subtitle="Tenant Verification & Global Platform Governance"
+            />
+          </div>
+
+          <div className="flex items-center gap-3.5 border-b border-white/10 pb-4">
+            <div className="w-11 h-11 rounded-xl bg-[#0D9488]/20 text-[#2DD4BF] flex items-center justify-center shrink-0">
+              <Shield className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-2xl font-extrabold text-white tracking-tight">
+              <h1 className="font-display text-xl font-extrabold text-white tracking-tight">
                 Platform Super Admin
               </h1>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Tenant Verification & Global Cloud Governance
+              <p className="text-xs text-slate-300 mt-0.5">
+                Multi-Tenant Provisioning &amp; Accreditation Oversight
               </p>
             </div>
           </div>
@@ -799,40 +839,40 @@ export const SuperAdminGateway: React.FC<SuperAdminGatewayProps> = ({
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-200 mb-1">
                 Super Admin ID or Email
               </label>
               <input
                 type="text"
                 required
-                placeholder="superadmin@orasoft.cloud"
+                placeholder="superadmin@eduos.cloud"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white outline-none focus:border-sky-500"
+                className="w-full px-3.5 py-2.5 bg-[#071729] border border-white/15 rounded-xl text-sm text-white outline-none focus:border-[#14B8A6]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Password</label>
+              <label className="block text-xs font-semibold text-slate-200 mb-1">Password</label>
               <input
                 type="password"
                 required
                 placeholder="Enter platform governance password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white outline-none focus:border-sky-500"
+                className="w-full px-3.5 py-2.5 bg-[#071729] border border-white/15 rounded-xl text-sm text-white outline-none focus:border-[#14B8A6]"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full py-3 bg-sky-500 hover:bg-sky-400 text-slate-950 rounded-xl text-sm font-bold transition-colors"
+              className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] text-white rounded-xl text-sm font-bold transition-colors"
             >
               Access Super Admin Console
             </button>
           </form>
 
-          <p className="text-xs text-slate-500 pt-2 border-t border-slate-800">
+          <p className="text-xs text-slate-300 pt-2 border-t border-white/10">
             Authorized platform operators review university accreditation documents, approve tenants, and monitor enterprise inquiries.
           </p>
         </div>
@@ -845,6 +885,7 @@ export const SuperAdminGateway: React.FC<SuperAdminGatewayProps> = ({
 interface ParentGatewayProps {
   institutions: Institution[];
   users: User[];
+  currentUser?: User | null;
   onNavigate: (path: string) => void;
   onAuthenticateParent: (parentSession: User) => void;
 }
@@ -852,10 +893,15 @@ interface ParentGatewayProps {
 export const ParentGateway: React.FC<ParentGatewayProps> = ({
   institutions,
   users,
+  currentUser,
   onNavigate,
   onAuthenticateParent,
 }) => {
-  const [selectedInstId, setSelectedInstId] = useState(institutions[0]?.id || 'orasoft');
+  const [selectedInstId, setSelectedInstId] = useState(
+    currentUser?.role === 'parent' && currentUser.institutionId
+      ? currentUser.institutionId
+      : institutions[0]?.id || 'orasoft'
+  );
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -866,6 +912,17 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
   const tenantStudents = users.filter(
     (u) => u.role === 'student' && (u.institutionId || 'orasoft') === selectedInstId
   );
+  const tenantParents = users.filter(
+    (u) => u.role === 'parent' && (u.institutionId || 'orasoft') === selectedInstId
+  );
+
+  const phoneMatches = (stored?: string, inputDigits?: string) => {
+    const a = (stored || '').replace(/[^0-9]/g, '');
+    const b = inputDigits || '';
+    if (!a || b.length < 7) return false;
+    if (a === b) return true;
+    return a.length >= 10 && b.length >= 10 && a.slice(-10) === b.slice(-10);
+  };
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -876,41 +933,88 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
     }
     const q = identifier.trim().toLowerCase();
     if (!q || !password) {
-      setError('Enter Student ID or Registered Parent Email/Phone and Parent Password.');
+      setError('Enter your Parent ID or Registered Phone Number and Password.');
       return;
     }
 
-    const cleanPhone = (p?: string) => (p || '').replace(/[^0-9]/g, '');
     const qPhone = q.replace(/[^0-9]/g, '');
 
-    const matchedStudent = tenantStudents.find((s) => {
+    // 1. Check dedicated Parent role accounts provisioned by University Admin
+    const matchedParentAccount = tenantParents.find((p) => {
+      const idMatches =
+        (p.rollNo || '').toLowerCase() === q ||
+        p.id.toLowerCase() === q ||
+        (p.email || '').toLowerCase() === q ||
+        phoneMatches(p.phone, qPhone) ||
+        phoneMatches(p.parentPhone, qPhone);
+      if (!idMatches) return false;
+      const expectedPassword = p.password || p.parentPassword || 'parent123';
+      return password === expectedPassword;
+    });
+
+    if (matchedParentAccount) {
+      const candidateLinkedIds =
+        matchedParentAccount.linkedStudentIds && matchedParentAccount.linkedStudentIds.length > 0
+          ? matchedParentAccount.linkedStudentIds
+          : matchedParentAccount.rollNo
+          ? [matchedParentAccount.rollNo]
+          : [];
+
+      const validLinkedStudents = tenantStudents.filter(
+        (s) => candidateLinkedIds.includes(s.id) || candidateLinkedIds.includes(s.rollNo || '')
+      );
+
+      if (validLinkedStudents.length === 0) {
+        setError(
+          'Authorization denied: This Parent account is not linked to any enrolled student record. Contact your University Admin.'
+        );
+        return;
+      }
+
+      const parentSession: User = {
+        ...matchedParentAccount,
+        institutionId: selectedInstId,
+        role: 'parent',
+        linkedStudentIds: validLinkedStudents.map((s) => s.id),
+      };
+      onAuthenticateParent(parentSession);
+      return;
+    }
+
+    // 2. Check student-linked guardian credentials configured by University Admin
+    const matchedStudents = tenantStudents.filter((s) => {
       const idMatches =
         (s.rollNo || '').toLowerCase() === q ||
         (s.parentEmail || '').toLowerCase() === q ||
         s.id.toLowerCase() === q ||
-        (qPhone.length >= 7 && cleanPhone(s.parentPhone) === qPhone);
+        phoneMatches(s.parentPhone, qPhone);
 
       if (!idMatches) return false;
       const expectedPassword = s.parentPassword || s.password || 'parent123';
       return password === expectedPassword;
     });
 
-    if (!matchedStudent) {
+    if (matchedStudents.length === 0) {
       setError(
-        `No matching parent monitoring link found in ${selectedInst?.name || 'selected institution'}.`
+        `Invalid Parent ID / Registered Phone or Password for ${selectedInst?.name || 'selected institution'}.`
       );
       return;
     }
 
+    const primaryStudent = matchedStudents[0];
     const parentSession: User = {
-      id: `parent-${matchedStudent.id}`,
+      id: `parent-${primaryStudent.id}`,
       institutionId: selectedInstId,
-      campusId: matchedStudent.campusId,
-      name: matchedStudent.fatherName || matchedStudent.motherName || `Parent of ${matchedStudent.name}`,
-      email: matchedStudent.parentEmail || matchedStudent.email,
+      campusId: primaryStudent.campusId,
+      name:
+        primaryStudent.fatherName ||
+        primaryStudent.motherName ||
+        `Parent of ${primaryStudent.name}`,
+      email: primaryStudent.parentEmail || primaryStudent.email,
       role: 'parent',
-      rollNo: matchedStudent.id, // links Parent session directly to child student.id
-      phone: matchedStudent.parentPhone,
+      rollNo: `PAR-${primaryStudent.rollNo || primaryStudent.id}`,
+      phone: primaryStudent.parentPhone,
+      linkedStudentIds: matchedStudents.map((s) => s.id),
       profileComplete: true,
       status: 'active',
     };
@@ -919,26 +1023,50 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-stone-900 flex flex-col items-center justify-center px-4 py-12">
+    <div className="min-h-screen bg-[#F4F7FA] text-[#0B2239] flex flex-col items-center justify-center px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <button
           onClick={() => onNavigate('/portals')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-teal-700 hover:text-teal-900"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B2239] hover:text-[#0D9488] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Portal Selection
         </button>
 
-        <div className="bg-white border border-stone-200 rounded-2xl p-8 space-y-6 shadow-sm">
-          <div className="flex items-center gap-4 border-b border-stone-100 pb-5">
-            <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
-              <Eye className="w-6 h-6" />
+        {currentUser?.role === 'parent' && (
+          <div className="bg-teal-50 border border-teal-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#0B2239] truncate">
+                Active Parent Session: {currentUser.name}
+              </p>
+              <p className="text-[11px] text-[#0D9488] truncate">
+                Continue directly to your Parent Dashboard.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('/parent/dashboard')}
+              className="px-3.5 py-2 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-xl text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              Open Dashboard
+            </button>
+          </div>
+        )}
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 space-y-6 shadow-sm">
+          <div className="pb-2 border-b border-slate-100">
+            <EduOSLogo variant="gateway" subtitle="Parent & Guardian Transparency Portal" />
+          </div>
+
+          <div className="flex items-center gap-3.5 border-b border-slate-100 pb-4">
+            <div className="w-11 h-11 rounded-xl bg-[#0B2239] text-[#2DD4BF] flex items-center justify-center shrink-0">
+              <Eye className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-2xl font-extrabold text-stone-900 tracking-tight">
-                Parent Portal
+              <h1 className="font-display text-xl font-extrabold text-[#0B2239] tracking-tight">
+                Parent Portal Sign In
               </h1>
-              <p className="text-xs text-stone-500 mt-0.5">
-                Read-Only Child Attendance &amp; Campus Safety Monitor
+              <p className="text-xs text-slate-500 mt-0.5">
+                Read-Only Child Attendance &amp; Academic Progress Monitor
               </p>
             </div>
           </div>
@@ -951,7 +1079,7 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Verified Institution
               </label>
               <select
@@ -960,7 +1088,7 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
                   setSelectedInstId(e.target.value);
                   setError(null);
                 }}
-                className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm font-medium outline-none focus:border-teal-600"
+                className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm font-medium outline-none focus:border-[#0D9488]"
               >
                 {institutions.map((inst) => (
                   <option key={inst.id} value={inst.id}>
@@ -971,22 +1099,22 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Student Roll No / Parent Email / Registered Phone
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Parent ID or Registered Phone Number
               </label>
               <input
                 type="text"
                 required
-                placeholder="e.g. ORA-BSCS-101 or tariq.parent@orasoft.edu.pk"
+                placeholder="e.g. PAR-ORA-101 or +923001112201"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm font-mono outline-none focus:border-teal-600"
+                className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm font-mono outline-none focus:border-[#0D9488]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Parent Portal Password
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Password
               </label>
               <input
                 type="password"
@@ -994,22 +1122,22 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
                 placeholder="Issued by University Admin"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm outline-none focus:border-teal-600"
+                className="w-full px-3.5 py-2.5 bg-[#F4F7FA] border border-slate-200 rounded-xl text-sm outline-none focus:border-[#0D9488]"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full py-3 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-sm font-semibold transition-colors"
+              className="w-full py-3 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-sm font-semibold transition-colors"
             >
-              View Child Attendance Monitor
+              Login
             </button>
           </form>
 
-          <div className="pt-3 border-t border-stone-100 flex items-start gap-2 text-xs text-stone-500">
-            <Lock className="w-3.5 h-3.5 text-stone-400 shrink-0 mt-0.5" />
+          <div className="pt-3 border-t border-slate-100 flex items-start gap-2 text-xs text-slate-500">
+            <Lock className="w-3.5 h-3.5 text-[#0D9488] shrink-0 mt-0.5" />
             <span>
-              Strictly read-only access provisioned by your University Administrator. Parents monitor attendance, locations, and alerts without editing records.
+              Strictly read-only access provisioned by your University Administrator. Only parents linked to an active student record may access this portal. Self-registration is disabled.
             </span>
           </div>
         </div>
@@ -1017,4 +1145,5 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
     </div>
   );
 };
+
 

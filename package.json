@@ -16,6 +16,7 @@
     "@vladmandic/face-api": "^1.7.15",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "firebase": "^13.5.0",
     "lucide-react": "^1.8.0",
     "mammoth": "^1.13.1",
     "react": "^19.2.3",

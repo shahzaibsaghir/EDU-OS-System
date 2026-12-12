@@ -29,16 +29,32 @@ import {
   Check,
   X,
   Menu,
-  Briefcase,
   MapPin,
+  Command,
+  CalendarDays,
+  MessageSquare,
+  Table,
+  Printer,
 } from 'lucide-react';
+import { InstituteEvent, LiveClass, TimetableEntry } from '../../types';
+import { EduOSLogo } from '../EduOSLogo';
+import { EduOSReportHeader, EduOSReportFooter } from '../EduOSReportHeader';
+import { EduOSWorkspaceProps } from '../workspace/eduosTypes';
+import { AcademicCommandCenter } from '../workspace/AcademicCommandCenter';
+import { AcademicCalendarHub } from '../workspace/AcademicCalendarHub';
+import { UniversityChatHub } from '../workspace/UniversityChatHub';
+import { GoogleSheetsHub } from '../workspace/GoogleSheetsHub';
 
 export type StaffNavTab =
   | 'dashboard'
+  | 'academic_command'
   | 'student_records'
   | 'leave_records'
   | 'documents'
   | 'attendance_reports'
+  | 'academic_calendar'
+  | 'university_chat'
+  | 'google_sheets'
   | 'notifications'
   | 'profile';
 
@@ -63,14 +79,22 @@ interface StaffLayoutProps {
   onOpenAttendance: () => void;
   onOpenRegister: () => void;
   onLogout: () => void;
+  events?: InstituteEvent[];
+  timetable?: TimetableEntry[];
+  liveClasses?: LiveClass[];
+  eduos?: EduOSWorkspaceProps;
 }
 
 const STAFF_NAV: { id: StaffNavTab; label: string; icon: React.ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> },
+  { id: 'academic_command', label: 'Command Center', icon: <Command className="w-4 h-4 shrink-0" /> },
   { id: 'student_records', label: 'Student Records', icon: <Users className="w-4 h-4 shrink-0" /> },
   { id: 'leave_records', label: 'Leave Records', icon: <CalendarCheck2 className="w-4 h-4 shrink-0" /> },
   { id: 'documents', label: 'Documents', icon: <FolderOpen className="w-4 h-4 shrink-0" /> },
   { id: 'attendance_reports', label: 'Attendance Reports', icon: <FileBarChart className="w-4 h-4 shrink-0" /> },
+  { id: 'academic_calendar', label: 'Academic Calendar', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
+  { id: 'university_chat', label: 'University Chat', icon: <MessageSquare className="w-4 h-4 shrink-0" /> },
+  { id: 'google_sheets', label: 'Google Sheets Sync', icon: <Table className="w-4 h-4 shrink-0" /> },
   { id: 'notifications', label: 'Notifications', icon: <Bell className="w-4 h-4 shrink-0" /> },
   { id: 'profile', label: 'Profile', icon: <UserCircle className="w-4 h-4 shrink-0" /> },
 ];
@@ -96,6 +120,10 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
   onOpenAttendance,
   onOpenRegister,
   onLogout,
+  events = [],
+  timetable = [],
+  liveClasses = [],
+  eduos,
 }) => {
   const [activeTab, setActiveTab] = useState<StaffNavTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -193,26 +221,24 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `orasoft_staff_gate_report_${reportDate}.csv`;
+    link.download = `eduos_staff_gate_report_${reportDate}.csv`;
     link.click();
   };
 
   const activeLabel = STAFF_NAV.find((i) => i.id === activeTab)?.label || 'Dashboard';
 
   return (
-    <div className="min-h-screen w-full bg-slate-100 text-slate-900 flex flex-col">
+    <div className="min-h-screen w-full bg-[#F4F7FA] text-[#0B2239] flex flex-col">
       {/* Top Institutional Office Header */}
-      <header className="bg-emerald-900 text-white border-b border-emerald-950 sticky top-0 z-40 print:hidden">
+      <header className="bg-[#0B2239] text-white border-b border-[#071729] sticky top-0 z-40 print:hidden">
         <div className="px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-emerald-700 flex items-center justify-center shrink-0">
-              <Briefcase className="w-5 h-5 text-emerald-100" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold tracking-tight truncate">
+          <div className="flex items-center gap-4 min-w-0">
+            <EduOSLogo variant="compact" darkSurface={true} subtitle="Staff Portal" />
+            <div className="hidden sm:block border-l border-white/15 pl-4 min-w-0">
+              <p className="text-sm font-bold tracking-tight truncate text-white">
                 {institution?.name || 'Campus'} · Office Administration
               </p>
-              <p className="text-xs text-emerald-200 truncate">
+              <p className="text-xs text-slate-300 truncate">
                 {user.name} · {institution?.type || 'Staff Operations Desk'} · {activeLabel}
               </p>
             </div>
@@ -221,27 +247,29 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={onOpenGateScanner}
-              className="px-3.5 py-2 bg-white text-emerald-900 hover:bg-emerald-50 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap"
+              disabled={Boolean(eduos?.activeHoliday)}
+              className="px-3.5 py-2 bg-white text-[#0B2239] hover:bg-teal-50 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap disabled:opacity-50"
             >
-              <DoorOpen className="w-4 h-4" /> Gate Entry Scanner
+              <DoorOpen className="w-4 h-4 text-[#0D9488]" /> Gate Entry Scanner
             </button>
             {onOpenExitScanner && (
               <button
                 onClick={onOpenExitScanner}
-                className="hidden md:inline-flex px-3.5 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold items-center gap-1.5 transition-colors whitespace-nowrap"
+                disabled={Boolean(eduos?.activeHoliday)}
+                className="hidden md:inline-flex px-3.5 py-2 bg-[#0D9488] hover:bg-teal-600 text-white rounded-lg text-xs font-bold items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-50"
               >
                 <LogOut className="w-3.5 h-3.5" /> Exit Gate Scanner
               </button>
             )}
             <button
               onClick={onLogout}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-800 hover:bg-red-600 text-white rounded-lg text-xs font-semibold transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 bg-[#0F2C4A] hover:bg-red-600 text-white rounded-lg text-xs font-semibold transition-colors whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" /> Sign Out
             </button>
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden p-2 rounded-lg hover:bg-emerald-800"
+              className="lg:hidden p-2 rounded-lg hover:bg-[#0F2C4A]"
               aria-label="Toggle menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -269,11 +297,11 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                   }}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-[#0B2239] text-white font-semibold'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-[#0B2239]'
                   }`}
                 >
-                  {item.icon}
+                  <span className={active ? 'text-[#2DD4BF]' : ''}>{item.icon}</span>
                   <span className="truncate">{item.label}</span>
                 </button>
               );
@@ -311,10 +339,10 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <button
                   onClick={() => setActiveTab('student_records')}
-                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-emerald-500 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Total Students</p>
-                  <p className="text-3xl font-bold text-slate-900 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0B2239] font-mono tabular-nums mt-2">
                     {allStudents.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">{courses.length} active programs</p>
@@ -322,10 +350,10 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
 
                 <button
                   onClick={() => setActiveTab('student_records')}
-                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-emerald-500 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Active Records</p>
-                  <p className="text-3xl font-bold text-emerald-700 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0D9488] font-mono tabular-nums mt-2">
                     {activeStudents.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">
@@ -335,7 +363,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
 
                 <button
                   onClick={() => setActiveTab('leave_records')}
-                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-emerald-500 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Pending Requests</p>
                   <p className="text-3xl font-bold text-amber-600 font-mono tabular-nums mt-2">
@@ -346,10 +374,10 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
 
                 <button
                   onClick={() => setActiveTab('documents')}
-                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-emerald-500 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Recent Changes</p>
-                  <p className="text-3xl font-bold text-slate-900 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0B2239] font-mono tabular-nums mt-2">
                     {recentChanges.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">
@@ -362,10 +390,10 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                    <h2 className="text-base font-bold text-slate-900">Leave Approval Inbox</h2>
+                    <h2 className="text-base font-bold text-[#0B2239]">Leave Approval Inbox</h2>
                     <button
                       onClick={() => setActiveTab('leave_records')}
-                      className="text-xs font-semibold text-emerald-700 hover:underline whitespace-nowrap"
+                      className="text-xs font-semibold text-[#0D9488] hover:underline whitespace-nowrap"
                     >
                       Open Leave Desk
                     </button>
@@ -376,9 +404,9 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                       return (
                         <div key={lr.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
                           <div>
-                            <p className="text-sm font-semibold text-slate-900">
+                            <p className="text-sm font-semibold text-[#0B2239]">
                               {applicant?.name || 'Student'} ·{' '}
-                              <span className="capitalize text-emerald-700">{lr.type}</span>
+                              <span className="capitalize text-[#0D9488]">{lr.type}</span>
                             </p>
                             <p className="text-xs text-slate-500">
                               {lr.startDate} to {lr.endDate} — {lr.reason}
@@ -387,7 +415,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                           <div className="flex items-center gap-2 shrink-0">
                             <button
                               onClick={() => handleLeaveDecision(lr.id, 'approved')}
-                              className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold"
+                              className="px-3 py-1.5 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-semibold"
                             >
                               Approve
                             </button>
@@ -409,14 +437,14 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
 
                 <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                    <h2 className="text-base font-bold text-slate-900">Recent Changes Log</h2>
+                    <h2 className="text-base font-bold text-[#0B2239]">Recent Changes Log</h2>
                     <span className="font-mono text-xs text-slate-400 tabular-nums">{recentChanges.length}</span>
                   </div>
                   <div className="space-y-3">
                     {recentChanges.map((item) => (
                       <div key={item.id} className="pb-3 border-b border-slate-100 last:border-0">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-emerald-700">{item.label}</span>
+                          <span className="font-semibold text-[#0D9488]">{item.label}</span>
                           <span className="font-mono text-slate-400">
                             {new Date(item.time).toLocaleDateString()}
                           </span>
@@ -494,6 +522,10 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                       const lastSeen = computeStudentLastSeen(s.id, attendance, subjects);
 
                       const recordStaffCheckpoint = (kind: 'gate' | 'gate_exit' | 'checkpoint') => {
+                        if (eduos?.activeHoliday) {
+                          setStaffNotice(`Blocked: ${eduos.activeHoliday.title} (${eduos.activeHoliday.date}) is an active holiday closure.`);
+                          return;
+                        }
                         if (!onLogCheckpoint) return;
                         const nowIso = new Date().toISOString();
                         const rec: AttendanceRecord =
@@ -588,19 +620,19 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                               <div className="inline-flex items-center gap-1.5">
                                 <button
                                   onClick={() => recordStaffCheckpoint('gate')}
-                                  className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold whitespace-nowrap"
+                                  className="px-2.5 py-1.5 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-semibold whitespace-nowrap"
                                 >
                                   Gate Entry
                                 </button>
                                 <button
                                   onClick={() => recordStaffCheckpoint('gate_exit')}
-                                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold whitespace-nowrap"
+                                  className="px-2.5 py-1.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold whitespace-nowrap"
                                 >
                                   Campus Exit
                                 </button>
                               </div>
                             ) : (
-                              <span className={s.status === 'withdrawn' ? 'text-red-600 text-xs font-bold uppercase' : 'text-emerald-700 text-xs font-bold uppercase'}>
+                              <span className={s.status === 'withdrawn' ? 'text-red-600 text-xs font-bold uppercase' : 'text-[#0D9488] text-xs font-bold uppercase'}>
                                 {s.status || 'active'}
                               </span>
                             )}
@@ -626,7 +658,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h1 className="text-2xl font-bold text-slate-900">Leave Records Administration</h1>
+                  <h1 className="text-2xl font-bold text-[#0B2239]">Leave Records Administration</h1>
                   <p className="text-sm text-slate-500">Approve or reject student leave requests.</p>
                 </div>
                 <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
@@ -636,7 +668,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                       onClick={() => setLeaveFilter(status)}
                       className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition-colors ${
                         leaveFilter === status
-                          ? 'bg-emerald-700 text-white'
+                          ? 'bg-[#0B2239] text-white'
                           : 'text-slate-600 hover:bg-slate-100'
                       }`}
                     >
@@ -652,12 +684,12 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                   return (
                     <div key={lr.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
-                        <p className="font-bold text-slate-900">
+                        <p className="font-bold text-[#0B2239]">
                           {applicant?.name || 'Student'}{' '}
                           <span className="text-xs font-mono text-slate-400">({applicant?.rollNo || 'No ID'})</span>
                         </p>
                         <p className="text-sm text-slate-600 mt-0.5">
-                          <span className="capitalize font-semibold text-emerald-700">{lr.type} Leave</span> ·{' '}
+                          <span className="capitalize font-semibold text-[#0D9488]">{lr.type} Leave</span> ·{' '}
                           {lr.startDate} to {lr.endDate}
                         </p>
                         <p className="text-xs text-slate-500 mt-1">{lr.reason}</p>
@@ -667,7 +699,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                           <>
                             <button
                               onClick={() => handleLeaveDecision(lr.id, 'approved')}
-                              className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
+                              className="px-3.5 py-2 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
                             >
                               <Check className="w-3.5 h-3.5" /> Approve
                             </button>
@@ -786,12 +818,22 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
           {/* ==================== 5. ATTENDANCE REPORTS ==================== */}
           {activeTab === 'attendance_reports' && (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="hidden print:block">
+                <EduOSReportHeader
+                  institutionName={institution?.name}
+                  reportTitle="Campus Gate Attendance Report"
+                  reportSubtitle={`Gate Entry Registry · ${reportDate} · ${gateLogsForDate.length} Records`}
+                  generatedBy={user.name}
+                  dateLabel={reportDate}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
                 <div>
-                  <h1 className="text-2xl font-bold text-slate-900">Gate Attendance Reports</h1>
-                  <p className="text-sm text-slate-500">Daily gate records and downloadable CSV sheets.</p>
+                  <h1 className="text-2xl font-bold text-[#0B2239]">Gate Attendance Reports</h1>
+                  <p className="text-sm text-slate-500">Daily gate records, CSV exports, and branded PDF reports.</p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <input
                     type="date"
                     value={reportDate}
@@ -799,8 +841,14 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                     className="px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-sm"
                   />
                   <button
+                    onClick={() => window.print()}
+                    className="px-4 py-2 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <Printer className="w-4 h-4" /> Export PDF Report
+                  </button>
+                  <button
                     onClick={exportGateReportCSV}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap"
+                    className="px-4 py-2 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap"
                   >
                     <Download className="w-4 h-4" /> Export CSV
                   </button>
@@ -823,7 +871,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                       const u = users.find((usr) => usr.id === g.userId);
                       return (
                         <tr key={g.id} className="hover:bg-slate-50">
-                          <td className="px-5 py-3 font-semibold text-slate-900">{u?.name || 'Unknown'}</td>
+                          <td className="px-5 py-3 font-semibold text-[#0B2239]">{u?.name || 'Unknown'}</td>
                           <td className="px-5 py-3 capitalize text-slate-600">{u?.role || 'student'}</td>
                           <td className="px-5 py-3 font-mono text-xs text-slate-600">
                             {u?.rollNo || u?.course || 'N/A'}
@@ -831,7 +879,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                           <td className="px-5 py-3 font-mono text-xs text-slate-500">
                             {g.entryTime ? new Date(g.entryTime).toLocaleTimeString() : '—'}
                           </td>
-                          <td className="px-5 py-3 text-right font-semibold text-xs uppercase text-emerald-700">
+                          <td className="px-5 py-3 text-right font-semibold text-xs uppercase text-[#0D9488]">
                             {g.status}
                           </td>
                         </tr>
@@ -846,6 +894,10 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                     )}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="hidden print:block">
+                <EduOSReportFooter institutionName={institution?.name} />
               </div>
             </div>
           )}
@@ -919,13 +971,13 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={onOpenAttendance}
-                    className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                    className="px-4 py-2.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
                   >
                     <Camera className="w-3.5 h-3.5" /> Personal Check-In
                   </button>
                   <button
                     onClick={onOpenRegister}
-                    className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold"
+                    className="px-4 py-2.5 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-semibold"
                   >
                     Edit Profile
                   </button>
@@ -949,6 +1001,82 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                 </div>
               </div>
             </div>
+          )}
+          {/* ==================== EDUOS GOOGLE WORKSPACE HUBS ==================== */}
+          {eduos && activeTab === 'academic_command' && (
+            <AcademicCommandCenter
+              institutionName={institution?.name || 'Office Desk'}
+              currentUser={user}
+              users={users}
+              courses={courses}
+              subjects={subjects}
+              timetable={timetable}
+              events={events}
+              liveClasses={liveClasses}
+              tasks={eduos.academicTasks}
+              attendance={attendance}
+              activeHoliday={eduos.activeHoliday}
+              onNavigate={(nextTab) => setActiveTab(nextTab as StaffNavTab)}
+            />
+          )}
+
+          {eduos && activeTab === 'academic_calendar' && (
+            <AcademicCalendarHub
+              institutionId={institution?.id || user.institutionId || 'orasoft'}
+              institutionName={institution?.name || 'Office Desk'}
+              events={events}
+              faculties={institution?.faculties || []}
+              departments={institution?.departments || []}
+              workspaceConfig={eduos.workspaceConfig}
+              canManageCalendar={false}
+              currentUserId={user.id}
+              onAddEvent={eduos.onAddCalendarEvent}
+              onDeleteEvent={eduos.onDeleteCalendarEvent}
+              onMarkEventSynced={eduos.onMarkEventSynced}
+              onImportGoogleEvents={eduos.onImportGoogleEvents}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {eduos && activeTab === 'university_chat' && (
+            <UniversityChatHub
+              institutionId={institution?.id || user.institutionId || 'orasoft'}
+              institutionName={institution?.name || 'Office Desk'}
+              currentUser={user}
+              users={users}
+              courses={courses}
+              faculties={institution?.faculties || []}
+              departments={institution?.departments || []}
+              channels={eduos.chatChannels}
+              messages={eduos.chatMessages}
+              workspaceConfig={eduos.workspaceConfig}
+              onCreateChannel={eduos.onCreateChatChannel}
+              onSendMessage={eduos.onSendChatMessage}
+              onLinkChannelGoogleSpace={eduos.onLinkChannelGoogleSpace}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {eduos && activeTab === 'google_sheets' && (
+            <GoogleSheetsHub
+              institutionId={institution?.id || user.institutionId || 'orasoft'}
+              institutionName={institution?.name || 'Office Desk'}
+              config={eduos.workspaceConfig}
+              users={users}
+              courses={courses}
+              subjects={subjects}
+              attendance={attendance}
+              grades={eduos.classroomGrades}
+              canManageSyncConfig={false}
+              onUpdateConfig={eduos.onUpdateWorkspaceConfig}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
           )}
         </main>
       </div>

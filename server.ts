@@ -564,6 +564,7 @@ async function startServer() {
         subjectId,
         mode = 'chat',
         history = [],
+        academicContext,
       } = req.body;
 
       if (!query || !query.trim()) {
@@ -588,6 +589,23 @@ async function startServer() {
               .join('\n\n---\n\n')
           : 'NO MATCHING COURSE DOCUMENTS WERE FOUND IN THE KNOWLEDGE BASE YET.';
 
+      const eduOsSections: string[] = [];
+      if (academicContext && typeof academicContext === 'object') {
+        if (Array.isArray(academicContext.courseOutlines) && academicContext.courseOutlines.length > 0) {
+          eduOsSections.push(`Course Syllabus & Outlines:\n${academicContext.courseOutlines.join('\n')}`);
+        }
+        if (Array.isArray(academicContext.classroomMaterials) && academicContext.classroomMaterials.length > 0) {
+          eduOsSections.push(`Google Classroom Materials:\n${academicContext.classroomMaterials.join('\n')}`);
+        }
+        if (Array.isArray(academicContext.assignmentsAndTasks) && academicContext.assignmentsAndTasks.length > 0) {
+          eduOsSections.push(`Assignments & Pending Tasks:\n${academicContext.assignmentsAndTasks.join('\n')}`);
+        }
+        if (Array.isArray(academicContext.academicCalendar) && academicContext.academicCalendar.length > 0) {
+          eduOsSections.push(`Academic Calendar & Exams:\n${academicContext.academicCalendar.join('\n')}`);
+        }
+      }
+      const eduOsContextBlock = eduOsSections.length > 0 ? `\n\nEduOS Institutional Context:\n${eduOsSections.join('\n\n')}` : '';
+
       const modeInstructions: Record<string, string> = {
         chat: 'Answer the student question clearly, referencing the uploaded course materials first and citing file names when used.',
         explain: 'Break down the concept step-by-step with intuitive analogies, formal definitions, and clear examples.',
@@ -607,13 +625,13 @@ async function startServer() {
       const ai = getAI();
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `${historyText ? `Previous conversation:\n${historyText}\n\n` : ''}Retrieved Course Materials:\n${contextBlock}\n\nStudent Request (${mode}): ${query}`,
+        contents: `${historyText ? `Previous conversation:\n${historyText}\n\n` : ''}Retrieved Course Materials:\n${contextBlock}${eduOsContextBlock}\n\nStudent Request (${mode}): ${query}`,
         config: {
-          systemInstruction: `You are the Orasoft AI Study Assistant powered by Retrieval-Augmented Generation (RAG).
+          systemInstruction: `You are the Orasoft AI Study Assistant powered by Retrieval-Augmented Generation (RAG) and live EduOS Academic Context.
 ${modeInstructions[mode] || modeInstructions.chat}
 Rules:
-1. Prioritize facts from the Retrieved Course Materials and cite their [Source: FileName] naturally in your response.
-2. If the Retrieved Course Materials say NO MATCHING COURSE DOCUMENTS WERE FOUND or do not cover the topic, state clearly that no matching teacher material was found for that specific question and then give a helpful academic explanation.`,
+1. Prioritize facts from the Retrieved Course Materials and EduOS Institutional Context (course outlines, Classroom materials, assignments, calendar), citing [Source: FileName] naturally when referencing uploaded documents.
+2. If the Retrieved Course Materials say NO MATCHING COURSE DOCUMENTS WERE FOUND or do not cover the topic, use any relevant EduOS Institutional Context if applicable or state clearly that no matching teacher material was found and give a helpful academic explanation.`,
         },
       });
 

@@ -29,6 +29,8 @@ import {
 } from '../../utils/attendanceIntelligence';
 import {
   DEFAULT_WHATSAPP_TEMPLATES,
+  DEFAULT_EMAIL_TEMPLATES,
+  buildBrandedEmailHtml,
   renderAlertTemplate,
 } from '../../services/notificationService';
 import {
@@ -53,10 +55,38 @@ import {
   ShieldAlert,
   MessageSquare,
   Send,
+  CalendarDays,
+  Command,
+  FolderTree,
+  Table,
+  Video,
+  CheckSquare,
+  Printer,
+  Copy,
+  Mail,
 } from 'lucide-react';
+import { EduOSLogo } from '../EduOSLogo';
+import { EduOSReportHeader, EduOSReportFooter } from '../EduOSReportHeader';
+import { EduOSWorkspaceProps } from '../workspace/eduosTypes';
+import { AcademicCommandCenter } from '../workspace/AcademicCommandCenter';
+import { UniversityStructurePanel } from '../workspace/UniversityStructurePanel';
+import { AcademicCalendarHub } from '../workspace/AcademicCalendarHub';
+import { GoogleSheetsHub } from '../workspace/GoogleSheetsHub';
+import { GoogleClassroomHub } from '../workspace/GoogleClassroomHub';
+import { UniversityChatHub } from '../workspace/UniversityChatHub';
+import { OnlineMeetHub } from '../workspace/OnlineMeetHub';
+import { TasksAndAssignmentsHub } from '../workspace/TasksAndAssignmentsHub';
 
 export type AdminNavTab =
   | 'dashboard'
+  | 'academic_command'
+  | 'university_structure'
+  | 'academic_calendar'
+  | 'google_sheets'
+  | 'classroom_hub'
+  | 'university_chat'
+  | 'online_meet'
+  | 'tasks_hub'
   | 'students'
   | 'teachers'
   | 'staff'
@@ -114,10 +144,20 @@ interface AdminLayoutProps {
   knowledgeDocuments?: KnowledgeDocument[];
   institution?: Institution;
   onUpdateInstitution?: (inst: Institution) => void;
+  adminUser?: User;
+  eduos?: EduOSWorkspaceProps;
 }
 
 const ADMIN_NAV: { id: AdminNavTab; label: string; icon: React.ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> },
+  { id: 'academic_command', label: 'Academic Command', icon: <Command className="w-4 h-4 shrink-0" /> },
+  { id: 'university_structure', label: 'University Structure', icon: <FolderTree className="w-4 h-4 shrink-0" /> },
+  { id: 'academic_calendar', label: 'Academic Calendar', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
+  { id: 'google_sheets', label: 'Google Sheets Sync', icon: <Table className="w-4 h-4 shrink-0" /> },
+  { id: 'classroom_hub', label: 'Classroom Hub', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
+  { id: 'university_chat', label: 'University Chat', icon: <MessageSquare className="w-4 h-4 shrink-0" /> },
+  { id: 'online_meet', label: 'Google Meet Classes', icon: <Video className="w-4 h-4 shrink-0" /> },
+  { id: 'tasks_hub', label: 'Tasks & Deadlines', icon: <CheckSquare className="w-4 h-4 shrink-0" /> },
   { id: 'students', label: 'Students', icon: <GraduationCap className="w-4 h-4 shrink-0" /> },
   { id: 'teachers', label: 'Teachers', icon: <BookOpenCheck className="w-4 h-4 shrink-0" /> },
   { id: 'staff', label: 'Staff', icon: <Briefcase className="w-4 h-4 shrink-0" /> },
@@ -169,6 +209,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   knowledgeDocuments = [],
   institution,
   onUpdateInstitution,
+  adminUser,
+  eduos,
 }) => {
   const todayStr = new Date().toISOString().split('T')[0];
   const [tab, setTab] = useState<AdminNavTab>('dashboard');
@@ -221,6 +263,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const [selectedCampusId, setSelectedCampusId] = useState<string>('ALL');
   const [newCampusName, setNewCampusName] = useState('');
   const [newCampusCity, setNewCampusCity] = useState('');
+  const [selectedEmailTemplate, setSelectedEmailTemplate] = useState<keyof typeof DEFAULT_EMAIL_TEMPLATES>('attendance_report');
+  const [emailHtmlCopied, setEmailHtmlCopied] = useState(false);
 
   const notify = (msg: string) => {
     setNoticeBanner(msg);
@@ -406,7 +450,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   };
 
   const handleDeleteUser = (id: string) => {
-    if (window.confirm('Permanently remove this user from Orasoft systems?')) {
+    if (window.confirm('Permanently remove this user from EduOS systems?')) {
       onUpdateUsers(users.filter((u) => u.id !== id));
     }
   };
@@ -441,7 +485,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `orasoft_attendance_${attFilterType}_${periodLabel}.csv`;
+    link.download = `eduos_attendance_${attFilterType}_${periodLabel}.csv`;
     link.click();
   };
 
@@ -461,7 +505,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `orasoft_finance_report_${todayStr}.csv`;
+    link.download = `eduos_finance_report_${todayStr}.csv`;
     link.click();
   };
 
@@ -530,7 +574,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       studentId: student.id,
       title,
       issueDate: certDate,
-      url: `https://orasoft.edu.pk/verify/${Date.now()}`,
+      url: `https://eduos.cloud/verify/${Date.now()}`,
       description: certDesc || `Official Course Completion Certificate for ${title}`,
     });
 
@@ -567,11 +611,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               placeholder={`Search ${roleFilter}s...`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-500"
+              className="px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-[#0D9488]"
             />
             <button
               onClick={() => setIsAddingUser(addRole)}
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+              className="px-4 py-2 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" /> Add {addRole}
             </button>
@@ -600,7 +644,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                     <div>
                       <button
                         onClick={() => setSelectedStudentModal(u)}
-                        className="font-semibold text-slate-900 hover:text-amber-600 text-left"
+                        className="font-semibold text-[#0B2239] hover:text-[#0D9488] text-left"
                       >
                         {u.name}
                       </button>
@@ -666,15 +710,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const activeLabel = ADMIN_NAV.find((i) => i.id === tab)?.label || 'Dashboard';
 
   return (
-    <div className="min-h-screen w-full bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
+    <div className="min-h-screen w-full bg-[#F4F7FA] text-[#0B2239] flex flex-col lg:flex-row">
       {/* Mobile Header */}
-      <div className="lg:hidden bg-slate-950 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-40">
-        <div className="flex items-center gap-3">
-          <span className="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center font-extrabold text-sm">
-            A
-          </span>
-          <span className="font-bold tracking-tight whitespace-nowrap">Admin Control Center</span>
-        </div>
+      <div className="lg:hidden bg-[#0B2239] text-white px-4 py-3 flex items-center justify-between sticky top-0 z-40 print:hidden">
+        <EduOSLogo variant="compact" darkSurface={true} subtitle="Admin Control Center" />
         <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           className="p-2 rounded-lg hover:bg-white/10"
@@ -688,14 +727,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       <aside
         className={`${
           mobileMenuOpen ? 'fixed inset-0 z-50 flex' : 'hidden'
-        } lg:flex lg:w-64 lg:shrink-0 flex-col bg-slate-950 text-slate-200 border-r border-slate-800 print:hidden`}
+        } lg:flex lg:w-64 lg:shrink-0 flex-col bg-[#0B2239] text-slate-200 border-r border-[#071729] print:hidden`}
       >
-        <div className="px-6 py-6 border-b border-slate-800 flex items-center justify-between">
-          <div className="min-w-0">
-            <p className="text-base font-extrabold tracking-tight text-white truncate">
-              {institution?.shortCode || 'Orasoft'} Control Center
-            </p>
-            <p className="text-xs text-amber-400 mt-0.5 truncate">
+        <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-2">
+          <div className="min-w-0 space-y-1.5">
+            <EduOSLogo
+              variant="compact"
+              darkSurface={true}
+              subtitle={institution?.shortCode ? `${institution.shortCode} · Admin Portal` : 'University Admin'}
+            />
+            <p className="text-[11px] text-slate-300 truncate pl-0.5">
               {institution?.name || 'Institute Governance'}
             </p>
           </div>
@@ -720,8 +761,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 }}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-amber-500 text-slate-950 font-semibold shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-900 hover:text-white'
+                    ? 'bg-[#0D9488] text-white font-semibold shadow-sm'
+                    : 'text-slate-300 hover:bg-[#0F2C4A] hover:text-white'
                 }`}
               >
                 {item.icon}
@@ -731,10 +772,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-800">
+        <div className="p-4 border-t border-white/10">
           <button
             onClick={onLogout}
-            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-slate-900 hover:bg-red-600 text-slate-200 hover:text-white text-xs font-semibold transition-colors"
+            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-[#0F2C4A] hover:bg-red-600 text-slate-200 hover:text-white text-xs font-semibold transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" /> Sign Out of Admin Portal
           </button>
@@ -749,7 +790,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               {institution?.name || 'Control Center'}
             </span>
             <span className="text-slate-300">/</span>
-            <span className="font-bold text-slate-900 truncate">{activeLabel}</span>
+            <span className="font-bold text-[#0B2239] truncate">{activeLabel}</span>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {institution && institution.campuses.length > 0 && (
@@ -771,7 +812,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               onClick={onToggleCampus}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-colors whitespace-nowrap ${
                 isCampusMode
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                  ? 'bg-teal-50 border-teal-300 text-[#0D9488]'
                   : 'bg-slate-50 border-slate-200 text-slate-600'
               }`}
             >
@@ -780,7 +821,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </button>
             <button
               onClick={() => setTab('user_management')}
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold whitespace-nowrap"
+              className="px-4 py-2 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold whitespace-nowrap"
             >
               Manage Accounts
             </button>
@@ -900,6 +941,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 initialData={editingUser || undefined}
                 courses={courses}
                 campuses={institution?.campuses}
+                students={studentsList}
                 includeCredentials={true}
                 onSubmit={(data) => {
                   if (editingUser) {
@@ -955,10 +997,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
                 <button
                   onClick={() => setTab('user_management')}
-                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-amber-500 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Total Users</p>
-                  <p className="text-3xl font-bold text-slate-900 font-mono tabular-nums mt-2">{users.length}</p>
+                  <p className="text-3xl font-bold text-[#0B2239] font-mono tabular-nums mt-2">{users.length}</p>
                   <p className="text-xs text-slate-500 mt-2">
                     {studentsList.length} Students · {teachersList.length} Faculty · {staffList.length} Staff
                   </p>
@@ -966,10 +1008,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
                 <button
                   onClick={() => setTab('attendance_analytics')}
-                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-amber-500 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Attendance Statistics</p>
-                  <p className="text-3xl font-bold text-emerald-700 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0D9488] font-mono tabular-nums mt-2">
                     {attendanceTodayRate}%
                   </p>
                   <p className="text-xs text-slate-500 mt-2">
@@ -979,10 +1021,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
                 <button
                   onClick={() => setTab('academic_analytics')}
-                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-amber-500 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Academic Performance</p>
-                  <p className="text-3xl font-bold text-blue-700 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0B2239] font-mono tabular-nums mt-2">
                     {courses.length} / {subjects.length}
                   </p>
                   <p className="text-xs text-slate-500 mt-2">
@@ -992,10 +1034,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
                 <button
                   onClick={() => setTab('system_settings')}
-                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-amber-500 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">System Health</p>
-                  <p className="text-3xl font-bold text-amber-600 font-mono tabular-nums mt-2">
+                  <p className="text-3xl font-bold text-[#0D9488] font-mono tabular-nums mt-2">
                     {knowledgeDocuments.length} Docs
                   </p>
                   <p className="text-xs text-slate-500 mt-2">
@@ -1006,10 +1048,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
                 <button
                   onClick={() => setTab('reports')}
-                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-amber-500 transition-colors"
+                  className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:border-[#0D9488] transition-colors"
                 >
                   <p className="text-xs font-medium text-slate-500">Recent Activity</p>
-                  <p className="text-3xl font-bold text-slate-900 font-mono tabular-nums mt-2">{authLogs.length}</p>
+                  <p className="text-3xl font-bold text-[#0B2239] font-mono tabular-nums mt-2">{authLogs.length}</p>
                   <p className="text-xs text-slate-500 mt-2">
                     {leaveRequests.filter((l) => l.status === 'pending').length} pending leaves
                   </p>
@@ -1018,16 +1060,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                  <h2 className="text-base font-bold text-slate-900">Leave Governance Queue</h2>
+                  <h2 className="text-base font-bold text-[#0B2239]">Leave Governance Queue</h2>
                   <div className="divide-y divide-slate-100">
                     {leaveRequests.map((lr) => {
                       const applicant = users.find((u) => u.id === lr.userId);
                       return (
                         <div key={lr.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
                           <div>
-                            <p className="text-sm font-semibold text-slate-900">
+                            <p className="text-sm font-semibold text-[#0B2239]">
                               {applicant?.name || 'User'} ·{' '}
-                              <span className="capitalize text-amber-700">{lr.type}</span>
+                              <span className="capitalize text-[#0D9488]">{lr.type}</span>
                             </p>
                             <p className="text-xs text-slate-500">
                               {lr.startDate} to {lr.endDate} — {lr.reason}
@@ -1254,7 +1296,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                             </span>
                           </div>
                           <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
-                            <div className="h-full bg-amber-500 rounded-full" style={{ width: `${Math.max(4, pct)}%` }} />
+                            <div className="h-full bg-[#0D9488] rounded-full" style={{ width: `${Math.max(4, pct)}%` }} />
                           </div>
                         </div>
                       );
@@ -1410,7 +1452,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                         else onUpdateCourses([...courses, { ...editingCourse, id: editingCourse.code || Date.now().toString() }]);
                         setEditingCourse(null);
                       }}
-                      className="px-4 py-2.5 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold"
+                      className="px-4 py-2.5 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-bold"
                     >
                       Save
                     </button>
@@ -1559,7 +1601,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                           else onUpdateSubjects([...subjects, { ...editingSubject, id: Date.now().toString() }]);
                           setEditingSubject(null);
                         }}
-                        className="px-4 py-2.5 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold flex-1"
+                        className="px-4 py-2.5 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-bold flex-1"
                       >
                         Save
                       </button>
@@ -1689,7 +1731,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                           else onUpdateTimetable([...timetable, { ...editingTimetable, id: Date.now().toString() }]);
                           setEditingTimetable(null);
                         }}
-                        className="px-4 py-2 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold flex-1"
+                        className="px-4 py-2 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-bold flex-1"
                       >
                         Save
                       </button>
@@ -1771,6 +1813,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                       <option value="student">New Student</option>
                       <option value="teacher">New Teacher</option>
                       <option value="staff">New Staff</option>
+                      <option value="parent">New Parent</option>
                     </select>
                     <input
                       type="text"
@@ -1807,7 +1850,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                             </td>
                             <td className="px-5 py-3 capitalize font-medium text-slate-700">{u.role}</td>
                             <td className="px-5 py-3 text-slate-600">
-                              {u.course || 'None'} · {u.status || 'active'}
+                              {u.role === 'parent'
+                                ? `${(u.linkedStudentIds || []).length || 1} linked student(s) · ${u.status || 'active'}`
+                                : `${u.course || 'None'} · ${u.status || 'active'}`}
                             </td>
                             <td className="px-5 py-3 text-right space-x-3 whitespace-nowrap">
                               <button onClick={() => setEditingUser(u)} className="text-xs font-semibold text-blue-600">
@@ -2624,13 +2669,120 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 </div>
               </div>
 
+              {/* Branded EduOS Email Template Preview */}
+              <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                {(() => {
+                  const tplMeta = DEFAULT_EMAIL_TEMPLATES[selectedEmailTemplate];
+                  const sampleStudent = activeStudentsList[0];
+                  const renderedSubject = renderAlertTemplate(tplMeta.subject, {
+                    institution: institution?.name || 'EduOS University',
+                    student: sampleStudent?.name || 'Aarav Sharma',
+                    subject: subjects[0]?.title || 'Data Structures',
+                  });
+                  const previewBody =
+                    selectedEmailTemplate === 'general'
+                      ? customAlertMessage.trim() ||
+                        'Official institutional update from your campus administration via EduOS.'
+                      : renderAlertTemplate(
+                          whatsappConfig.templates?.[selectedEmailTemplate] ||
+                            DEFAULT_WHATSAPP_TEMPLATES[selectedEmailTemplate],
+                          {
+                            institution: institution?.shortCode || 'EDUOS',
+                            student: sampleStudent?.name || 'Aarav Sharma',
+                            rollNo: sampleStudent?.rollNo || 'CS-2025-01',
+                            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                            subject: subjects[0]?.title || 'Data Structures',
+                            classroom: 'Room CS-204',
+                            gate: 'Main Entrance Gate',
+                            status: 'Campus Present',
+                            arrival: '08:12 AM',
+                            attendedCount: 3,
+                            lastSeen: 'Room CS-204',
+                          }
+                        );
+                  const emailHtml = buildBrandedEmailHtml({
+                    institutionName: institution?.name || 'EduOS Accredited Institution',
+                    subject: renderedSubject,
+                    recipientName: sampleStudent?.fatherName || 'Parent / Guardian',
+                    messageBody: previewBody,
+                  });
+
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-lg bg-[#0B2239] text-[#2DD4BF] flex items-center justify-center shrink-0">
+                            <Mail className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h2 className="text-base font-bold text-[#0B2239]">
+                              EduOS Branded Email Template Preview
+                            </h2>
+                            <p className="text-xs text-slate-500">
+                              Official HTML email wrapper featuring the EduOS logo and institution header.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={selectedEmailTemplate}
+                            onChange={(e) =>
+                              setSelectedEmailTemplate(e.target.value as keyof typeof DEFAULT_EMAIL_TEMPLATES)
+                            }
+                            aria-label="Email template type"
+                            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-[#0B2239]"
+                          >
+                            <option value="attendance_report">Daily Attendance Report Email</option>
+                            <option value="absence">Campus Absence Alert Email</option>
+                            <option value="class_absence">Classroom Absence Notice Email</option>
+                            <option value="early_departure">Early Departure Email</option>
+                            <option value="general">Official Broadcast Email</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(emailHtml);
+                              setEmailHtmlCopied(true);
+                              setTimeout(() => setEmailHtmlCopied(false), 2500);
+                            }}
+                            className="px-3 py-2 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            {emailHtmlCopied ? 'HTML Copied' : 'Copy HTML'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const blob = new Blob([emailHtml], { type: 'text/html;charset=utf-8;' });
+                              const link = document.createElement('a');
+                              link.href = URL.createObjectURL(blob);
+                              link.download = `eduos_email_${selectedEmailTemplate}.html`;
+                              link.click();
+                            }}
+                            className="px-3 py-2 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download .html
+                          </button>
+                        </div>
+                      </div>
+
+                      <iframe
+                        srcDoc={emailHtml}
+                        title="EduOS Branded Email Template Preview"
+                        className="w-full h-[390px] rounded-xl border border-slate-200 bg-[#F4F7FA]"
+                      />
+                    </>
+                  );
+                })()}
+              </div>
+
               {/* Custom Message & Parent Directory */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <form
                   onSubmit={handleSendCustomParentAlert}
                   className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
                 >
-                  <h2 className="text-base font-bold text-slate-900">Send Custom Parent Alert</h2>
+                  <h2 className="text-base font-bold text-[#0B2239]">Send Custom Parent Alert</h2>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Target Guardian
@@ -2664,7 +2816,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                   <button
                     type="submit"
                     disabled={isSendingAlert}
-                    className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+                    className="w-full py-2.5 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     <Send className="w-3.5 h-3.5" />
                     {isSendingAlert ? 'Dispatching Alerts...' : 'Dispatch Multi-Channel Alert'}
@@ -2853,29 +3005,67 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
           {!isAddingUser && !editingUser && tab === 'reports' && (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
                 <div>
-                  <h1 className="text-2xl font-bold text-slate-900">Institute Reports & Campus Broadcasts</h1>
-                  <p className="text-sm text-slate-500">Download attendance and financial exports or send campus notices.</p>
+                  <h1 className="text-2xl font-bold text-[#0B2239]">Institute Reports & Campus Broadcasts</h1>
+                  <p className="text-sm text-slate-500">Export branded EduOS PDF reports, attendance/finance CSV sheets, or send campus notices.</p>
                 </div>
                 <div className="flex flex-wrap gap-3">
                   <button
+                    onClick={() => window.print()}
+                    className="px-4 py-2 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Export Institutional PDF Report
+                  </button>
+                  <button
                     onClick={exportAttendanceCSV}
-                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                    className="px-4 py-2 bg-white border border-slate-200 hover:border-[#0D9488] text-[#0B2239] rounded-lg text-xs font-semibold flex items-center gap-1.5"
                   >
                     <Download className="w-3.5 h-3.5" /> Attendance CSV
                   </button>
                   <button
                     onClick={exportFinanceCSV}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                    className="px-4 py-2 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
                   >
                     <Download className="w-3.5 h-3.5" /> Finance CSV
                   </button>
                 </div>
               </div>
 
-              <form onSubmit={handleSendBroadcast} className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                <h2 className="text-base font-bold text-slate-900">Campus Broadcast Center</h2>
+              {/* Branded EduOS Executive PDF Report Sheet */}
+              <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 print:border-0 print:p-0">
+                <EduOSReportHeader
+                  institutionName={institution?.name}
+                  reportTitle="Executive Institutional Attendance & Operations Summary"
+                  reportSubtitle={`${courses.length} Programs · ${subjects.length} Subjects · ${studentsList.length} Students`}
+                  generatedBy={adminUser?.name || 'University Administrator'}
+                  dateLabel={todayStr}
+                />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-xs text-slate-500">Enrolled Students</p>
+                    <p className="text-2xl font-bold font-mono text-[#0B2239] mt-1">{studentsList.length}</p>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-xs text-slate-500">Faculty & Staff</p>
+                    <p className="text-2xl font-bold font-mono text-[#0B2239] mt-1">
+                      {teachersList.length + staffList.length}
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-xs text-slate-500">Today Presence Rate</p>
+                    <p className="text-2xl font-bold font-mono text-[#0D9488] mt-1">{attendanceTodayRate}%</p>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-xs text-slate-500">Issued Certificates</p>
+                    <p className="text-2xl font-bold font-mono text-[#0D9488] mt-1">{certificates.length}</p>
+                  </div>
+                </div>
+                <EduOSReportFooter institutionName={institution?.name} />
+              </div>
+
+              <form onSubmit={handleSendBroadcast} className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 print:hidden">
+                <h2 className="text-base font-bold text-[#0B2239]">Campus Broadcast Center</h2>
                 <select
                   value={broadcastTarget}
                   onChange={(e) => setBroadcastTarget(e.target.value as any)}
@@ -2891,18 +3081,18 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                   placeholder="Write an official campus announcement..."
                   value={broadcastContent}
                   onChange={(e) => setBroadcastContent(e.target.value)}
-                  className="w-full h-28 p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-500"
+                  className="w-full h-28 p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm outline-none focus:border-[#0D9488]"
                 />
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-bold"
+                  className="px-5 py-2.5 bg-[#0D9488] hover:bg-teal-700 text-white rounded-lg text-xs font-bold"
                 >
                   Send Broadcast
                 </button>
               </form>
 
-              <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
-                <h2 className="text-base font-bold text-slate-900">Broadcast & Approval History</h2>
+              <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3 print:hidden">
+                <h2 className="text-base font-bold text-[#0B2239]">Broadcast & Approval History</h2>
                 <div className="divide-y divide-slate-100">
                   {messages
                     .slice()
@@ -2910,7 +3100,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                     .map((m) => (
                       <div key={m.id} className="py-3 space-y-2">
                         <div className="flex justify-between text-xs text-slate-400">
-                          <span className="font-semibold uppercase text-amber-700">To: {m.receiverRole}</span>
+                          <span className="font-semibold uppercase text-[#0D9488]">To: {m.receiverRole}</span>
                           <span className="font-mono">{new Date(m.timestamp).toLocaleString()}</span>
                         </div>
                         <p className="text-sm text-slate-800">{m.content}</p>
@@ -2923,7 +3113,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                                 notify(`Certificate approved for ${student.name}.`);
                               }
                             }}
-                            className="px-3 py-1.5 bg-emerald-600 text-white rounded-md text-xs font-semibold"
+                            className="px-3 py-1.5 bg-[#0D9488] hover:bg-teal-700 text-white rounded-md text-xs font-semibold"
                           >
                             Approve & Issue
                           </button>
@@ -2934,6 +3124,199 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {!isAddingUser && !editingUser && eduos && tab === 'academic_command' && (
+            <AcademicCommandCenter
+              institutionName={institution?.name || 'University'}
+              currentUser={
+                adminUser || {
+                  id: 'admin',
+                  institutionId: institution?.id || 'orasoft',
+                  name: 'University Admin',
+                  email: 'admin@campus.edu',
+                  role: 'admin',
+                }
+              }
+              users={users}
+              courses={courses}
+              subjects={subjects}
+              timetable={timetable}
+              events={events}
+              liveClasses={liveClasses}
+              tasks={eduos.academicTasks}
+              attendance={attendance}
+              activeHoliday={eduos.activeHoliday}
+              onNavigate={(nextTab) => setTab(nextTab as AdminNavTab)}
+            />
+          )}
+
+          {!isAddingUser && !editingUser && eduos && institution && tab === 'university_structure' && (
+            <UniversityStructurePanel
+              institution={institution}
+              courses={courses}
+              subjects={subjects}
+              onAddCampus={(c) => eduos.onAddCampus?.(c)}
+              onAddFaculty={(f) => eduos.onAddFaculty?.(f)}
+              onAddDepartment={(d) => eduos.onAddDepartment?.(d)}
+              onUpdateCourseHierarchy={(courseId, patch) =>
+                eduos.onUpdateCourseHierarchy?.(courseId, patch)
+              }
+            />
+          )}
+
+          {!isAddingUser && !editingUser && eduos && tab === 'academic_calendar' && (
+            <AcademicCalendarHub
+              institutionId={institution?.id || 'orasoft'}
+              institutionName={institution?.name || 'University'}
+              events={events}
+              faculties={institution?.faculties || []}
+              departments={institution?.departments || []}
+              workspaceConfig={eduos.workspaceConfig}
+              canManageCalendar
+              currentUserId={adminUser?.id || 'admin'}
+              onAddEvent={eduos.onAddCalendarEvent}
+              onDeleteEvent={eduos.onDeleteCalendarEvent}
+              onMarkEventSynced={eduos.onMarkEventSynced}
+              onImportGoogleEvents={eduos.onImportGoogleEvents}
+              onNotifyHoliday={eduos.onNotifyHoliday}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {!isAddingUser && !editingUser && eduos && tab === 'google_sheets' && (
+            <GoogleSheetsHub
+              institutionId={institution?.id || 'orasoft'}
+              institutionName={institution?.name || 'University'}
+              config={eduos.workspaceConfig}
+              users={users}
+              courses={courses}
+              subjects={subjects}
+              attendance={attendance}
+              grades={eduos.classroomGrades}
+              canManageSyncConfig
+              onUpdateConfig={eduos.onUpdateWorkspaceConfig}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {!isAddingUser && !editingUser && eduos && tab === 'classroom_hub' && (
+            <GoogleClassroomHub
+              institutionId={institution?.id || 'orasoft'}
+              institutionName={institution?.name || 'University'}
+              currentUser={
+                adminUser || {
+                  id: 'admin',
+                  institutionId: institution?.id || 'orasoft',
+                  name: 'University Admin',
+                  email: 'admin@campus.edu',
+                  role: 'admin',
+                }
+              }
+              users={users}
+              courses={courses}
+              subjects={subjects}
+              announcements={eduos.classroomAnnouncements}
+              materials={eduos.classroomMaterials}
+              tasks={eduos.academicTasks}
+              grades={eduos.classroomGrades}
+              workspaceConfig={eduos.workspaceConfig}
+              onLinkCourseClassroom={eduos.onLinkCourseClassroom}
+              onAddAnnouncement={eduos.onAddClassroomAnnouncement}
+              onAddMaterial={eduos.onAddClassroomMaterial}
+              onAddGradeEntry={eduos.onAddClassroomGrade}
+              onImportClassroomTasks={eduos.onImportClassroomTasks}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {!isAddingUser && !editingUser && eduos && tab === 'university_chat' && (
+            <UniversityChatHub
+              institutionId={institution?.id || 'orasoft'}
+              institutionName={institution?.name || 'University'}
+              currentUser={
+                adminUser || {
+                  id: 'admin',
+                  institutionId: institution?.id || 'orasoft',
+                  name: 'University Admin',
+                  email: 'admin@campus.edu',
+                  role: 'admin',
+                }
+              }
+              users={users}
+              courses={courses}
+              faculties={institution?.faculties || []}
+              departments={institution?.departments || []}
+              channels={eduos.chatChannels}
+              messages={eduos.chatMessages}
+              workspaceConfig={eduos.workspaceConfig}
+              onCreateChannel={eduos.onCreateChatChannel}
+              onSendMessage={eduos.onSendChatMessage}
+              onLinkChannelGoogleSpace={eduos.onLinkChannelGoogleSpace}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {!isAddingUser && !editingUser && eduos && tab === 'online_meet' && (
+            <OnlineMeetHub
+              institutionId={institution?.id || 'orasoft'}
+              institutionName={institution?.name || 'University'}
+              currentUser={
+                adminUser || {
+                  id: 'admin',
+                  institutionId: institution?.id || 'orasoft',
+                  name: 'University Admin',
+                  email: 'admin@campus.edu',
+                  role: 'admin',
+                }
+              }
+              courses={courses}
+              subjects={subjects}
+              liveClasses={liveClasses}
+              workspaceConfig={eduos.workspaceConfig}
+              activeHoliday={eduos.activeHoliday}
+              onCreateSession={eduos.onCreateMeetSession}
+              onUpdateSession={eduos.onUpdateMeetSession}
+              onAddCalendarEvent={eduos.onAddCalendarEvent}
+              onBroadcastNotification={eduos.onBroadcastNotification}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {!isAddingUser && !editingUser && eduos && tab === 'tasks_hub' && (
+            <TasksAndAssignmentsHub
+              institutionId={institution?.id || 'orasoft'}
+              institutionName={institution?.name || 'University'}
+              currentUser={
+                adminUser || {
+                  id: 'admin',
+                  institutionId: institution?.id || 'orasoft',
+                  name: 'University Admin',
+                  email: 'admin@campus.edu',
+                  role: 'admin',
+                }
+              }
+              courses={courses}
+              subjects={subjects}
+              tasks={eduos.academicTasks}
+              workspaceConfig={eduos.workspaceConfig}
+              onAddTask={eduos.onAddAcademicTask}
+              onToggleTaskStatus={eduos.onToggleTaskStatus}
+              onLinkTaskGoogle={eduos.onLinkTaskGoogle}
+              onAppendSyncLog={eduos.onAppendSyncLog}
+              onWorkspaceConnected={eduos.onWorkspaceConnected}
+              onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
           )}
         </main>
       </div>

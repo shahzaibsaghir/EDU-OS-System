@@ -13,20 +13,20 @@ interface GlobeNode {
 }
 
 const GLOBE_COORDS: Record<string, { lat: number; lon: number; color: string }> = {
-  orasoft: { lat: 24.86, lon: 67.01, color: '#38bdf8' },
-  'nust-tech': { lat: 33.68, lon: 73.04, color: '#f59e0b' },
-  'lumina-univ': { lat: 31.52, lon: 74.35, color: '#818cf8' },
-  'crescent-college': { lat: 31.45, lon: 73.13, color: '#34d399' },
-  'apex-skills': { lat: 32.49, lon: 74.52, color: '#fb923c' },
+  orasoft: { lat: 24.86, lon: 67.01, color: '#2DD4BF' },
+  'nust-tech': { lat: 33.68, lon: 73.04, color: '#38BDF8' },
+  'lumina-univ': { lat: 31.52, lon: 74.35, color: '#14B8A6' },
+  'crescent-college': { lat: 31.45, lon: 73.13, color: '#5EEAD4' },
+  'apex-skills': { lat: 32.49, lon: 74.52, color: '#38BDF8' },
 };
 
 const GLOBAL_PARTNER_HUBS: GlobeNode[] = [
-  { id: 'hub-lon', name: 'Imperial Engineering Hub', type: 'Public University', city: 'London', campuses: 4, lat: 51.5, lon: -0.12, color: '#f59e0b' },
-  { id: 'hub-dxb', name: 'Gulf Tech Academy', type: 'Training Center', city: 'Dubai', campuses: 2, lat: 25.2, lon: 55.27, color: '#fb923c' },
-  { id: 'hub-sin', name: 'Pacific Science Institute', type: 'Institute', city: 'Singapore', campuses: 3, lat: 1.35, lon: 103.82, color: '#38bdf8' },
-  { id: 'hub-tor', name: 'Northlake College Network', type: 'Affiliated College', city: 'Toronto', campuses: 5, lat: 43.65, lon: -79.38, color: '#34d399' },
-  { id: 'hub-ber', name: 'Rhine Private University', type: 'Private University', city: 'Berlin', campuses: 3, lat: 52.52, lon: 13.4, color: '#818cf8' },
-  { id: 'hub-ryd', name: 'Najd Digital Polytechnic', type: 'Institute', city: 'Riyadh', campuses: 2, lat: 24.71, lon: 46.67, color: '#38bdf8' },
+  { id: 'hub-lon', name: 'Imperial Engineering Hub', type: 'Public University', city: 'London', campuses: 4, lat: 51.5, lon: -0.12, color: '#2DD4BF' },
+  { id: 'hub-dxb', name: 'Gulf Tech Academy', type: 'Training Center', city: 'Dubai', campuses: 2, lat: 25.2, lon: 55.27, color: '#38BDF8' },
+  { id: 'hub-sin', name: 'Pacific Science Institute', type: 'Institute', city: 'Singapore', campuses: 3, lat: 1.35, lon: 103.82, color: '#14B8A6' },
+  { id: 'hub-tor', name: 'Northlake College Network', type: 'Affiliated College', city: 'Toronto', campuses: 5, lat: 43.65, lon: -79.38, color: '#5EEAD4' },
+  { id: 'hub-ber', name: 'Rhine Private University', type: 'Private University', city: 'Berlin', campuses: 3, lat: 52.52, lon: 13.4, color: '#38BDF8' },
+  { id: 'hub-ryd', name: 'Najd Digital Polytechnic', type: 'Institute', city: 'Riyadh', campuses: 2, lat: 24.71, lon: 46.67, color: '#2DD4BF' },
 ];
 
 interface CampusGlobeCanvasProps {
@@ -48,7 +48,7 @@ export const CampusGlobeCanvas: React.FC<CampusGlobeCanvasProps> = ({ institutio
       const coord = GLOBE_COORDS[inst.id] || {
         lat: ((idx * 37) % 90) - 35,
         lon: ((idx * 73) % 280) - 120,
-        color: '#38bdf8',
+        color: '#2DD4BF',
       };
       return {
         id: inst.id,
@@ -123,27 +123,27 @@ export const CampusGlobeCanvas: React.FC<CampusGlobeCanvasProps> = ({ institutio
       const radius = Math.min(w, h) * 0.37;
       const { yaw, pitch } = rotationRef.current;
 
-      // Ambient atmospheric glow
+      // Ambient atmospheric glow (EduOS Teal + Cobalt)
       const halo = ctx.createRadialGradient(cx, cy, radius * 0.4, cx, cy, radius * 1.45);
-      halo.addColorStop(0, 'rgba(37, 99, 235, 0.22)');
-      halo.addColorStop(0.6, 'rgba(56, 189, 248, 0.08)');
-      halo.addColorStop(1, 'rgba(6, 9, 19, 0)');
+      halo.addColorStop(0, 'rgba(13, 148, 136, 0.24)');
+      halo.addColorStop(0.6, 'rgba(22, 83, 135, 0.14)');
+      halo.addColorStop(1, 'rgba(11, 34, 57, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 1.45, 0, Math.PI * 2);
       ctx.fill();
 
-      // Sphere backdrop
+      // Sphere backdrop (Primary Dark Blue)
       const sphereGrad = ctx.createRadialGradient(cx - radius * 0.32, cy - radius * 0.32, radius * 0.1, cx, cy, radius);
-      sphereGrad.addColorStop(0, '#132042');
-      sphereGrad.addColorStop(0.65, '#0b1226');
-      sphereGrad.addColorStop(1, '#060a17');
+      sphereGrad.addColorStop(0, '#164B7A');
+      sphereGrad.addColorStop(0.65, '#0D2A47');
+      sphereGrad.addColorStop(1, '#07182B');
       ctx.fillStyle = sphereGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.strokeStyle = 'rgba(45, 212, 191, 0.22)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
@@ -164,7 +164,7 @@ export const CampusGlobeCanvas: React.FC<CampusGlobeCanvasProps> = ({ institutio
             started = false;
           }
         }
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.13)';
         ctx.lineWidth = 0.8;
         ctx.stroke();
       }
@@ -186,7 +186,7 @@ export const CampusGlobeCanvas: React.FC<CampusGlobeCanvasProps> = ({ institutio
             started = false;
           }
         }
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.13)';
         ctx.lineWidth = 0.8;
         ctx.stroke();
       }
@@ -216,7 +216,7 @@ export const CampusGlobeCanvas: React.FC<CampusGlobeCanvasProps> = ({ institutio
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.quadraticCurveTo(cpx, cpy, b.x, b.y);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.strokeStyle = 'rgba(45, 212, 191, 0.28)';
         ctx.lineWidth = 1.1;
         ctx.stroke();
 
@@ -224,7 +224,7 @@ export const CampusGlobeCanvas: React.FC<CampusGlobeCanvasProps> = ({ institutio
         const t = (pulseT + i * 0.17) % 1;
         const px = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * cpx + t * t * b.x;
         const py = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * cpy + t * t * b.y;
-        ctx.fillStyle = '#7dd3fc';
+        ctx.fillStyle = '#2DD4BF';
         ctx.beginPath();
         ctx.arc(px, py, 2, 0, Math.PI * 2);
         ctx.fill();
@@ -321,15 +321,15 @@ export const CampusGlobeCanvas: React.FC<CampusGlobeCanvasProps> = ({ institutio
       />
 
       {/* Focused Tenant Node Telemetry Strip */}
-      <div className="w-full max-w-md bg-slate-900/90 backdrop-blur border border-slate-700/70 rounded-xl px-4 py-3 flex items-center justify-between gap-4 -mt-6">
+      <div className="w-full max-w-md bg-[#0F2C4A]/95 backdrop-blur border border-[#1E4B78] rounded-xl px-4 py-3 flex items-center justify-between gap-4 -mt-6">
         <div className="min-w-0">
-          <p className="text-xs text-sky-300 font-medium truncate">
+          <p className="text-xs text-teal-300 font-medium truncate">
             {activeNode.type} · {activeNode.city}
           </p>
           <p className="text-sm font-bold text-white truncate">{activeNode.name}</p>
         </div>
         <div className="text-right shrink-0">
-          <p className="text-xs text-slate-400">Active Nodes</p>
+          <p className="text-xs text-slate-300">Active Nodes</p>
           <p className="text-sm font-mono font-bold text-white tabular-nums">
             {activeNode.campuses} Campuses
           </p>

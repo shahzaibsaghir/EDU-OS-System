@@ -8,6 +8,7 @@ interface RegistrationFormProps {
   initialData?: User;
   courses?: Course[];
   campuses?: Campus[];
+  students?: User[];
   includeCredentials?: boolean;
 }
 
@@ -18,6 +19,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
   initialData,
   courses,
   campuses,
+  students = [],
   includeCredentials = false,
 }) => {
   const defaultCourseId = initialData?.course || courses?.[0]?.id || 'BSCS';
@@ -42,6 +44,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
     courseStartDate: initialData?.courseStartDate || '',
     courseEndDate: initialData?.courseEndDate || '',
     pic: initialData?.pic || '',
+    linkedStudentIds: initialData?.linkedStudentIds || ([] as string[]),
   });
   const [formError, setFormError] = useState<string | null>(null);
   const [courseDuration, setCourseDuration] = useState<number>(() => {
@@ -78,6 +81,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
         courseStartDate: initialData.courseStartDate || '',
         courseEndDate: initialData.courseEndDate || '',
         pic: initialData.pic || '',
+        linkedStudentIds: initialData.linkedStudentIds || [],
       });
     }
   }, [initialData, courses, campuses]);
@@ -138,7 +142,17 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
         return;
       }
       if (!formData.rollNo.trim()) {
-        setFormError('Institutional ID / Roll No is required.');
+        setFormError(role === 'parent' ? 'Parent ID is required.' : 'Institutional ID / Roll No is required.');
+        return;
+      }
+    }
+    if (role === 'parent') {
+      if (!formData.phone.trim()) {
+        setFormError('Registered Phone Number is required for Parent Portal sign-in.');
+        return;
+      }
+      if (formData.linkedStudentIds.length === 0) {
+        setFormError('Associate at least one enrolled student record to authorize Parent Portal access.');
         return;
       }
     }
@@ -265,69 +279,126 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
         )}
 
         <div className="grid grid-cols-2 gap-4">
-          <div>
+          <div className={role === 'parent' ? 'col-span-2' : ''}>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {role === 'student' ? 'Student Roll No / Unique ID' : 'Employee / Staff ID'}
+              {role === 'student'
+                ? 'Student Roll No / Unique ID'
+                : role === 'parent'
+                ? 'Parent ID *'
+                : 'Employee / Staff ID'}
             </label>
             <input
               type="text"
-              placeholder={role === 'student' ? 'e.g. STU-2026-01' : 'e.g. EMP-104'}
+              placeholder={
+                role === 'student'
+                  ? 'e.g. STU-2026-01'
+                  : role === 'parent'
+                  ? 'e.g. PAR-ORA-103'
+                  : 'e.g. EMP-104'
+              }
               className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono outline-none focus:border-amber-500"
               value={formData.rollNo}
               onChange={(e) => setFormData({ ...formData, rollNo: e.target.value })}
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Shift</label>
-            <select
-              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm outline-none focus:border-amber-500"
-              value={formData.shift}
-              onChange={(e) => setFormData({ ...formData, shift: e.target.value })}
-            >
-              <option>Morning</option>
-              <option>Evening</option>
-              <option>Weekend</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Program / Department
-            </label>
-            <select
-              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm outline-none focus:border-amber-500"
-              value={formData.course}
-              onChange={(e) => setFormData({ ...formData, course: e.target.value })}
-            >
-              {courseOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {campuses && campuses.length > 0 && (
+          {role !== 'parent' && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Assigned Campus
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Shift</label>
               <select
                 className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm outline-none focus:border-amber-500"
-                value={formData.campusId}
-                onChange={(e) => setFormData({ ...formData, campusId: e.target.value })}
+                value={formData.shift}
+                onChange={(e) => setFormData({ ...formData, shift: e.target.value })}
               >
-                {campuses.map((camp) => (
-                  <option key={camp.id} value={camp.id}>
-                    {camp.name}
-                  </option>
-                ))}
+                <option>Morning</option>
+                <option>Evening</option>
+                <option>Weekend</option>
               </select>
             </div>
           )}
         </div>
+
+        {role !== 'parent' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Program / Department
+              </label>
+              <select
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm outline-none focus:border-amber-500"
+                value={formData.course}
+                onChange={(e) => setFormData({ ...formData, course: e.target.value })}
+              >
+                {courseOptions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {campuses && campuses.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Assigned Campus
+                </label>
+                <select
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm outline-none focus:border-amber-500"
+                  value={formData.campusId}
+                  onChange={(e) => setFormData({ ...formData, campusId: e.target.value })}
+                >
+                  {campuses.map((camp) => (
+                    <option key={camp.id} value={camp.id}>
+                      {camp.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+
+        {role === 'parent' && (
+          <div className="space-y-2 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-800">
+                Linked Student Record(s) * ({formData.linkedStudentIds.length} selected)
+              </label>
+              <span className="text-[11px] text-slate-500">Required for Parent Portal access</span>
+            </div>
+            <div className="max-h-40 overflow-y-auto divide-y divide-slate-200 bg-white border border-slate-200 rounded-lg">
+              {students.length === 0 ? (
+                <p className="p-3 text-xs text-slate-400">
+                  No enrolled students found in this institution yet.
+                </p>
+              ) : (
+                students.map((stu) => {
+                  const checked = formData.linkedStudentIds.includes(stu.id);
+                  return (
+                    <label
+                      key={stu.id}
+                      className="flex items-center gap-3 px-3 py-2 text-xs cursor-pointer hover:bg-slate-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = checked
+                            ? formData.linkedStudentIds.filter((id) => id !== stu.id)
+                            : [...formData.linkedStudentIds, stu.id];
+                          setFormData({ ...formData, linkedStudentIds: next });
+                        }}
+                      />
+                      <span className="font-semibold text-slate-900">{stu.name}</span>
+                      <span className="font-mono text-slate-500 ml-auto">
+                        {stu.rollNo || stu.id} · {stu.course || 'Program'}
+                      </span>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
 
         {isHigherEd && (
           <div>
