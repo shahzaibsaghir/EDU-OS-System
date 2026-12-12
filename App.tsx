@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import {
   User,
   AttendanceRecord,
@@ -95,14 +96,6 @@ const DEMO_SEED_FLAG = 'orasoft_demo_intelligence_v1';
 const EDUOS_SEED_FLAG = 'orasoft_eduos_seeds_v1';
 const PARENT_SEED_FLAG = 'orasoft_parent_seeds_v1';
 
-const PARENT_PROTECTED_ROUTES: ParentRoutePath[] = [
-  '/parent/dashboard',
-  '/parent/attendance',
-  '/parent/academic-progress',
-  '/parent/notifications',
-  '/parent/profile',
-];
-
 const DEFAULT_WORKSPACE_CONFIG: GoogleWorkspaceTenantConfig = {
   sheetsSyncFrequency: 'manual',
   sheetsTemplate: 'attendance_full',
@@ -178,9 +171,8 @@ const mergeScoped = <T extends { institutionId?: string }>(
 ];
 
 const App: React.FC = () => {
-  const [currentPath, setCurrentPath] = useState<string>(() =>
-    normalizePath(window.location.pathname || '/')
-  );
+  const routerNavigate = useNavigate();
+  const location = useLocation();
   const [currentUser, setCurrentUser] = useState<User | null>(() =>
     load<User | null>('orasoft_active_session', null)
   );
@@ -431,24 +423,19 @@ const App: React.FC = () => {
   );
 
   // --- ROUTING HELPERS ---
-  const navigate = useCallback((path: string) => {
-    const normalized = normalizePath(path);
-    if (normalizePath(window.location.pathname) !== normalized) {
-      window.history.pushState({}, '', normalized);
-    }
-    setActiveTool(null);
-    setCurrentPath(normalized);
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, []);
+  const navigate = useCallback(
+    (path: string) => {
+      const normalized = normalizePath(path);
+      setActiveTool(null);
+      routerNavigate(normalized);
+    },
+    [routerNavigate]
+  );
 
   useEffect(() => {
-    const onPopState = () => {
-      setActiveTool(null);
-      setCurrentPath(normalizePath(window.location.pathname || '/'));
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+    setActiveTool(null);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [location.pathname]);
 
   // Persist active portal session across reloads
   useEffect(() => {
@@ -458,34 +445,6 @@ const App: React.FC = () => {
       localStorage.removeItem('orasoft_active_session');
     }
   }, [currentUser]);
-
-  // Guard protected dashboard URLs if user is unauthenticated or holds wrong role
-  useEffect(() => {
-    if (currentPath === '/student/dashboard' && currentUser?.role !== 'student') {
-      window.history.replaceState({}, '', '/student');
-      setCurrentPath('/student');
-    } else if (currentPath === '/teacher/dashboard' && currentUser?.role !== 'teacher') {
-      window.history.replaceState({}, '', '/teacher');
-      setCurrentPath('/teacher');
-    } else if (currentPath === '/staff/dashboard' && currentUser?.role !== 'staff') {
-      window.history.replaceState({}, '', '/staff');
-      setCurrentPath('/staff');
-    } else if (currentPath === '/admin/dashboard' && currentUser?.role !== 'admin') {
-      window.history.replaceState({}, '', '/admin');
-      setCurrentPath('/admin');
-    } else if (currentPath === '/super-admin/dashboard' && currentUser?.role !== 'super_admin') {
-      window.history.replaceState({}, '', '/super-admin');
-      setCurrentPath('/super-admin');
-    } else if (currentPath.startsWith('/parent/')) {
-      if (currentUser?.role !== 'parent') {
-        window.history.replaceState({}, '', '/parent');
-        setCurrentPath('/parent');
-      } else if (!PARENT_PROTECTED_ROUTES.includes(currentPath as ParentRoutePath)) {
-        window.history.replaceState({}, '', '/parent/dashboard');
-        setCurrentPath('/parent/dashboard');
-      }
-    }
-  }, [currentPath, currentUser]);
 
   useEffect(() => {
     if (!localStorage.getItem(DEMO_SEED_FLAG)) {
@@ -1917,502 +1876,51 @@ const App: React.FC = () => {
   );
 
   // --- URL ROUTE RESOLUTION ---
-  const renderRoute = () => {
-    if (currentPath === '/') {
-      return <HomePage institutions={institutions} onNavigate={navigate} />;
-    }
+  const linkedParentStudents = useMemo(
+    () =>
+      currentUser?.role === 'parent'
+        ? tenantUsers.filter(
+            (u) =>
+              u.role === 'student' &&
+              ((currentUser.linkedStudentIds &&
+                (currentUser.linkedStudentIds.includes(u.id) ||
+                  (u.rollNo && currentUser.linkedStudentIds.includes(u.rollNo)))) ||
+                u.id === currentUser.rollNo)
+          )
+        : [],
+    [currentUser, tenantUsers]
+  );
 
-    if (currentPath === '/portals') {
-      return <PortalSelectionPage onNavigate={navigate} />;
+  const renderParentPortal = (activeParentRoute: ParentRoutePath) => {
+    if (currentUser?.role !== 'parent' || linkedParentStudents.length === 0) {
+      return <Navigate to="/parent" replace />;
     }
-
-    if (currentPath === '/request-access') {
-      return (
-        <RequestInstitutionAccessPage
-          onNavigate={navigate}
-          onSubmitRequest={handleSubmitInstitutionRequest}
-        />
-      );
-    }
-
-    if (currentPath === '/book-demo') {
-      return (
-        <CommercialInquiryPage
-          kind="demo"
-          onNavigate={navigate}
-          onSubmitInquiry={handleSubmitInquiry}
-        />
-      );
-    }
-
-    if (currentPath === '/contact-sales') {
-      return (
-        <CommercialInquiryPage
-          kind="sales"
-          onNavigate={navigate}
-          onSubmitInquiry={handleSubmitInquiry}
-        />
-      );
-    }
-
-    if (currentPath === '/super-admin') {
-      return (
-        <SuperAdminGateway
-          users={users}
-          onNavigate={navigate}
-          onAuthenticateSuperAdmin={(superAdminUser) => {
-            setCurrentUser(superAdminUser);
-            navigate('/super-admin/dashboard');
-          }}
-        />
-      );
-    }
-
-    if (currentPath === '/super-admin/dashboard') {
-      if (currentUser?.role !== 'super_admin') {
-        return (
-          <SuperAdminGateway
-            users={users}
-            onNavigate={navigate}
-            onAuthenticateSuperAdmin={(superAdminUser) => {
-              setCurrentUser(superAdminUser);
-              navigate('/super-admin/dashboard');
-            }}
-          />
-        );
-      }
-      return (
-        <SuperAdminLayout
-          superAdmin={currentUser}
-          institutions={institutions}
-          requests={institutionRequests}
-          inquiries={salesInquiries}
-          users={users}
-          auditLogs={platformAuditLogs}
-          onApproveRequest={handleApproveInstitutionRequest}
-          onRejectRequest={handleRejectInstitutionRequest}
-          onToggleInstitutionStatus={handleToggleInstitutionStatus}
-          onUpdateInquiryStatus={handleUpdateInquiryStatus}
-          onLogout={() => handlePortalLogout('/super-admin')}
-        />
-      );
-    }
-
-    if (currentPath === '/student') {
-      return (
-        <StudentGateway
-          institutions={institutions}
-          users={users}
-          onNavigate={navigate}
-          onAuthenticateUser={handleAuthenticateUser}
-        />
-      );
-    }
-
-    if (currentPath === '/student/dashboard') {
-      if (currentUser?.role !== 'student') {
-        return (
-          <StudentGateway
-            institutions={institutions}
-            users={users}
-            onNavigate={navigate}
-            onAuthenticateUser={handleAuthenticateUser}
-          />
-        );
-      }
-      if (activeTool) return renderPortalToolOverlay();
-      return (
-        <StudentLayout
-          user={currentUser}
-          institution={activeInstitution}
-          courses={tenantCourses}
-          subjects={tenantSubjects}
-          timetable={tenantTimetable}
-          attendance={tenantAttendance}
-          onSelfCheckInCheckpoint={(rec) => {
-            setAttendance((prev) => [
-              ...prev,
-              { ...rec, institutionId: activeInstId, campusId: currentUser.campusId },
-            ]);
-            setAttendanceSuccessName(`${currentUser.name} · ${rec.locationName || 'Classroom'}`);
-            setTimeout(() => setAttendanceSuccessName(null), 2500);
-          }}
-          certificates={tenantCertificates}
-          fees={tenantFees}
-          assignments={tenantAssignments}
-          submissions={tenantSubmissions}
-          onAddSubmission={(s) =>
-            setSubmissions((prev) => [...prev, { ...s, institutionId: activeInstId }])
-          }
-          liveClasses={tenantLiveClasses}
-          lectures={tenantLectures}
-          events={tenantEvents}
-          messages={tenantMessages}
-          automatedNotifications={tenantNotifications}
-          leaveRequests={tenantLeaveRequests}
-          onAddLeaveRequest={(lr) =>
-            setLeaveRequests((prev) => [...prev, { ...lr, institutionId: activeInstId }])
-          }
-          settings={activeSettings}
-          documents={tenantKnowledgeDocs}
-          quizHistory={tenantQuizHistory}
-          onSaveQuizResult={(rec) =>
-            setQuizHistory((prev) => [{ ...rec, institutionId: activeInstId }, ...prev])
-          }
-          onOpenAttendance={() => setActiveTool('attendance')}
-          onOpenRegister={() => setActiveTool('register')}
-          onLogout={() => handlePortalLogout('/student')}
-          eduos={eduosProps}
-        />
-      );
-    }
-
-    if (currentPath === '/teacher') {
-      return (
-        <TeacherGateway
-          institutions={institutions}
-          users={users}
-          onNavigate={navigate}
-          onAuthenticateUser={handleAuthenticateUser}
-        />
-      );
-    }
-
-    if (currentPath === '/teacher/dashboard') {
-      if (currentUser?.role !== 'teacher') {
-        return (
-          <TeacherGateway
-            institutions={institutions}
-            users={users}
-            onNavigate={navigate}
-            onAuthenticateUser={handleAuthenticateUser}
-          />
-        );
-      }
-      if (activeTool) return renderPortalToolOverlay();
-      return (
-        <TeacherLayout
-          user={currentUser}
-          institution={activeInstitution}
-          users={tenantUsers}
-          courses={tenantCourses}
-          subjects={tenantSubjects}
-          timetable={tenantTimetable}
-          attendance={tenantAttendance}
-          onMarkStudentAttendance={(records) => {
-            setAttendance((prev) => [
-              ...prev,
-              ...records.map((r) => ({
-                ...r,
-                institutionId: activeInstId,
-                campusId: currentUser.campusId,
-              })),
-            ]);
-            setAttendanceSuccessName(`${records.length} Student(s) Verified`);
-            setTimeout(() => setAttendanceSuccessName(null), 2500);
-          }}
-          assignments={tenantAssignments}
-          onAddAssignment={(a) =>
-            setAssignments((prev) => [
-              ...prev,
-              { ...a, institutionId: activeInstId, campusId: currentUser.campusId },
-            ])
-          }
-          submissions={tenantSubmissions}
-          liveClasses={tenantLiveClasses}
-          onAddLiveClass={(lc) =>
-            setLiveClasses((prev) => [
-              ...prev,
-              { ...lc, institutionId: activeInstId, campusId: currentUser.campusId },
-            ])
-          }
-          onUpdateLiveClass={(lc) =>
-            setLiveClasses((prev) =>
-              prev.map((item) =>
-                item.id === lc.id ? { ...lc, institutionId: activeInstId } : item
-              )
-            )
-          }
-          lectures={tenantLectures}
-          onAddLecture={(l) =>
-            setLectures((prev) => [...prev, { ...l, institutionId: activeInstId }])
-          }
-          payrolls={tenantPayrolls}
-          messages={tenantMessages}
-          documents={tenantKnowledgeDocs}
-          onDocumentsChange={(docs) =>
-            setKnowledgeDocs((prev) => mergeScoped(prev, activeInstId, docs))
-          }
-          onOpenAttendance={() => setActiveTool('attendance')}
-          onOpenGroupScan={() => setActiveTool('group_scan')}
-          onOpenRegister={() => setActiveTool('register')}
-          onLogout={() => handlePortalLogout('/teacher')}
-          events={tenantEvents}
-          eduos={eduosProps}
-        />
-      );
-    }
-
-    if (currentPath === '/staff') {
-      return (
-        <StaffGateway
-          institutions={institutions}
-          users={users}
-          onNavigate={navigate}
-          onAuthenticateUser={handleAuthenticateUser}
-        />
-      );
-    }
-
-    if (currentPath === '/staff/dashboard') {
-      if (currentUser?.role !== 'staff') {
-        return (
-          <StaffGateway
-            institutions={institutions}
-            users={users}
-            onNavigate={navigate}
-            onAuthenticateUser={handleAuthenticateUser}
-          />
-        );
-      }
-      if (activeTool) return renderPortalToolOverlay();
-      return (
-        <StaffLayout
-          user={currentUser}
-          institution={activeInstitution}
-          users={tenantUsers}
-          courses={tenantCourses}
-          subjects={tenantSubjects}
-          attendance={tenantAttendance}
-          onLogCheckpoint={handleStaffCheckpoint}
-          certificates={tenantCertificates}
-          fees={tenantFees}
-          payrolls={tenantPayrolls}
-          leaveRequests={tenantLeaveRequests}
-          onUpdateLeaveRequests={(nextScoped) =>
-            setLeaveRequests((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          documents={tenantKnowledgeDocs}
-          automatedNotifications={tenantNotifications}
-          messages={tenantMessages}
-          onOpenGateScanner={() => setActiveTool('gate_scanner')}
-          onOpenExitScanner={() => setActiveTool('gate_exit_scanner')}
-          onOpenAttendance={() => setActiveTool('attendance')}
-          onOpenRegister={() => setActiveTool('register')}
-          onLogout={() => handlePortalLogout('/staff')}
-          events={tenantEvents}
-          timetable={tenantTimetable}
-          liveClasses={tenantLiveClasses}
-          eduos={eduosProps}
-        />
-      );
-    }
-
-    if (currentPath === '/parent') {
-      return (
-        <ParentGateway
-          institutions={institutions}
-          users={users}
-          currentUser={currentUser}
-          onNavigate={navigate}
-          onAuthenticateParent={(parentSession) =>
-            handleAuthenticateUser(parentSession, '/parent/dashboard')
-          }
-        />
-      );
-    }
-
-    if (currentPath.startsWith('/parent/')) {
-      const linkedStudents =
-        currentUser?.role === 'parent'
-          ? tenantUsers.filter(
-              (u) =>
-                u.role === 'student' &&
-                ((currentUser.linkedStudentIds &&
-                  (currentUser.linkedStudentIds.includes(u.id) ||
-                    (u.rollNo && currentUser.linkedStudentIds.includes(u.rollNo)))) ||
-                  u.id === currentUser.rollNo)
-            )
-          : [];
-      if (currentUser?.role !== 'parent' || linkedStudents.length === 0) {
-        return (
-          <ParentGateway
-            institutions={institutions}
-            users={users}
-            currentUser={null}
-            onNavigate={navigate}
-            onAuthenticateParent={(parentSession) =>
-              handleAuthenticateUser(parentSession, '/parent/dashboard')
-            }
-          />
-        );
-      }
-      const activeParentRoute: ParentRoutePath = PARENT_PROTECTED_ROUTES.includes(
-        currentPath as ParentRoutePath
-      )
-        ? (currentPath as ParentRoutePath)
-        : '/parent/dashboard';
-      return (
-        <ParentLayout
-          parentUser={currentUser}
-          student={linkedStudents[0]}
-          linkedStudents={linkedStudents}
-          institution={activeInstitution}
-          courses={tenantCourses}
-          subjects={tenantSubjects}
-          timetable={tenantTimetable}
-          attendance={tenantAttendance}
-          notifications={tenantNotifications}
-          assignments={tenantAssignments}
-          submissions={tenantSubmissions}
-          certificates={tenantCertificates}
-          fees={tenantFees}
-          quizHistory={tenantQuizHistory}
-          events={tenantEvents}
-          academicTasks={tenantAcademicTasks}
-          classroomAnnouncements={tenantClassroomAnnouncements}
-          classroomGrades={tenantClassroomGrades}
-          messages={tenantMessages}
-          activeRoute={activeParentRoute}
-          onNavigate={(nextRoute) => navigate(nextRoute)}
-          onLogout={() => handlePortalLogout('/parent')}
-        />
-      );
-    }
-
-    if (currentPath === '/admin') {
-      return (
-        <AdminGateway
-          institutions={institutions}
-          users={users}
-          onNavigate={navigate}
-          onAuthenticateAdmin={(adminUser) => {
-            logAuthEvent(adminUser, 'login');
-            setCurrentUser(adminUser);
-            navigate('/admin/dashboard');
-          }}
-        />
-      );
-    }
-
-    if (currentPath === '/admin/dashboard') {
-      if (currentUser?.role !== 'admin') {
-        return (
-          <AdminGateway
-            institutions={institutions}
-            users={users}
-            onNavigate={navigate}
-            onAuthenticateAdmin={(adminUser) => {
-              logAuthEvent(adminUser, 'login');
-              setCurrentUser(adminUser);
-              navigate('/admin/dashboard');
-            }}
-          />
-        );
-      }
-      return (
-        <AdminLayout
-          institution={activeInstitution}
-          onUpdateInstitution={(updatedInst) =>
-            setInstitutions((prev) =>
-              prev.map((inst) => (inst.id === updatedInst.id ? updatedInst : inst))
-            )
-          }
-          users={tenantUsers}
-          attendance={tenantAttendance}
-          onUpdateAttendance={(nextScoped) =>
-            setAttendance((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          certificates={tenantCertificates}
-          payrolls={tenantPayrolls}
-          fees={tenantFees}
-          authLogs={tenantAuthLogs}
-          onUpdateUsers={(nextScoped) =>
-            setUsers((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          onIssueCertificate={(c) =>
-            setCertificates((prev) => [...prev, { ...c, institutionId: activeInstId }])
-          }
-          onUpdateCertificates={(nextScoped) =>
-            setCertificates((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          onGeneratePayroll={(p) =>
-            setPayrolls((prev) => [...prev, { ...p, institutionId: activeInstId }])
-          }
-          onProcessFee={(f) => {
-            const tagged = { ...f, institutionId: activeInstId };
-            setFees((prev) =>
-              prev.some((item) => item.id === tagged.id)
-                ? prev.map((item) => (item.id === tagged.id ? tagged : item))
-                : [...prev, tagged]
-            );
-          }}
-          onLogout={() => handlePortalLogout('/admin')}
-          assignments={tenantAssignments}
-          onUpdateAssignments={(nextScoped) =>
-            setAssignments((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          liveClasses={tenantLiveClasses}
-          onUpdateLiveClasses={(nextScoped) =>
-            setLiveClasses((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          events={tenantEvents}
-          onUpdateEvents={(nextScoped) =>
-            setEvents((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          messages={tenantMessages}
-          onAddMessage={(m) =>
-            setMessages((prev) => [...prev, { ...m, institutionId: activeInstId }])
-          }
-          isCampusMode={isSimulatingCampus}
-          onToggleCampus={() => setIsSimulatingCampus(!isSimulatingCampus)}
-          courses={tenantCourses}
-          onUpdateCourses={(nextScoped) =>
-            setCourses((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          subjects={tenantSubjects}
-          onUpdateSubjects={(nextScoped) =>
-            setSubjects((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          timetable={tenantTimetable}
-          onUpdateTimetable={(nextScoped) =>
-            setTimetable((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          leaveRequests={tenantLeaveRequests}
-          onUpdateLeaveRequests={(nextScoped) =>
-            setLeaveRequests((prev) => mergeScoped(prev, activeInstId, nextScoped))
-          }
-          automatedNotifications={tenantNotifications}
-          onSendAutomatedNotification={(records) =>
-            setNotifications((prev) => [
-              ...prev,
-              ...records.map((r) => ({ ...r, institutionId: activeInstId })),
-            ])
-          }
-          onDispatchAlert={(student, alertType, customMessage) =>
-            handleDispatchAlertForInst(
-              activeInstitution,
-              activeSettings,
-              student,
-              alertType,
-              customMessage
-            )
-          }
-          settings={activeSettings}
-          onUpdateSettings={(nextSettings) =>
-            setSettingsByInst((prev) => ({
-              ...prev,
-              [activeInstId]: { ...nextSettings, institutionId: activeInstId },
-            }))
-          }
-          knowledgeDocuments={tenantKnowledgeDocs}
-          adminUser={currentUser}
-          eduos={eduosProps}
-        />
-      );
-    }
-
-    return <HomePage institutions={institutions} onNavigate={navigate} />;
+    return (
+      <ParentLayout
+        parentUser={currentUser}
+        student={linkedParentStudents[0]}
+        linkedStudents={linkedParentStudents}
+        institution={activeInstitution}
+        courses={tenantCourses}
+        subjects={tenantSubjects}
+        timetable={tenantTimetable}
+        attendance={tenantAttendance}
+        notifications={tenantNotifications}
+        assignments={tenantAssignments}
+        submissions={tenantSubmissions}
+        certificates={tenantCertificates}
+        fees={tenantFees}
+        quizHistory={tenantQuizHistory}
+        events={tenantEvents}
+        academicTasks={tenantAcademicTasks}
+        classroomAnnouncements={tenantClassroomAnnouncements}
+        classroomGrades={tenantClassroomGrades}
+        messages={tenantMessages}
+        activeRoute={activeParentRoute}
+        onNavigate={(nextRoute) => navigate(nextRoute)}
+        onLogout={() => handlePortalLogout('/parent')}
+      />
+    );
   };
 
   return (
@@ -2431,7 +1939,434 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {renderRoute()}
+      <Routes>
+        <Route path="/" element={<HomePage institutions={institutions} onNavigate={navigate} />} />
+        <Route path="/portals" element={<PortalSelectionPage onNavigate={navigate} />} />
+        <Route
+          path="/request-access"
+          element={
+            <RequestInstitutionAccessPage
+              onNavigate={navigate}
+              onSubmitRequest={handleSubmitInstitutionRequest}
+            />
+          }
+        />
+        <Route
+          path="/book-demo"
+          element={
+            <CommercialInquiryPage
+              kind="demo"
+              onNavigate={navigate}
+              onSubmitInquiry={handleSubmitInquiry}
+            />
+          }
+        />
+        <Route
+          path="/contact-sales"
+          element={
+            <CommercialInquiryPage
+              kind="sales"
+              onNavigate={navigate}
+              onSubmitInquiry={handleSubmitInquiry}
+            />
+          }
+        />
+
+        <Route
+          path="/super-admin"
+          element={
+            <SuperAdminGateway
+              users={users}
+              onNavigate={navigate}
+              onAuthenticateSuperAdmin={(superAdminUser) => {
+                setCurrentUser(superAdminUser);
+                navigate('/super-admin/dashboard');
+              }}
+            />
+          }
+        />
+        <Route
+          path="/super-admin/dashboard"
+          element={
+            currentUser?.role !== 'super_admin' ? (
+              <Navigate to="/super-admin" replace />
+            ) : (
+              <SuperAdminLayout
+                superAdmin={currentUser}
+                institutions={institutions}
+                requests={institutionRequests}
+                inquiries={salesInquiries}
+                users={users}
+                auditLogs={platformAuditLogs}
+                onApproveRequest={handleApproveInstitutionRequest}
+                onRejectRequest={handleRejectInstitutionRequest}
+                onToggleInstitutionStatus={handleToggleInstitutionStatus}
+                onUpdateInquiryStatus={handleUpdateInquiryStatus}
+                onLogout={() => handlePortalLogout('/super-admin')}
+              />
+            )
+          }
+        />
+
+        <Route
+          path="/student"
+          element={
+            <StudentGateway
+              institutions={institutions}
+              users={users}
+              onNavigate={navigate}
+              onAuthenticateUser={handleAuthenticateUser}
+            />
+          }
+        />
+        <Route
+          path="/student/dashboard"
+          element={
+            currentUser?.role !== 'student' ? (
+              <Navigate to="/student" replace />
+            ) : activeTool ? (
+              renderPortalToolOverlay()
+            ) : (
+              <StudentLayout
+                user={currentUser}
+                institution={activeInstitution}
+                courses={tenantCourses}
+                subjects={tenantSubjects}
+                timetable={tenantTimetable}
+                attendance={tenantAttendance}
+                onSelfCheckInCheckpoint={(rec) => {
+                  setAttendance((prev) => [
+                    ...prev,
+                    { ...rec, institutionId: activeInstId, campusId: currentUser.campusId },
+                  ]);
+                  setAttendanceSuccessName(`${currentUser.name} · ${rec.locationName || 'Classroom'}`);
+                  setTimeout(() => setAttendanceSuccessName(null), 2500);
+                }}
+                certificates={tenantCertificates}
+                fees={tenantFees}
+                assignments={tenantAssignments}
+                submissions={tenantSubmissions}
+                onAddSubmission={(s) =>
+                  setSubmissions((prev) => [...prev, { ...s, institutionId: activeInstId }])
+                }
+                liveClasses={tenantLiveClasses}
+                lectures={tenantLectures}
+                events={tenantEvents}
+                messages={tenantMessages}
+                automatedNotifications={tenantNotifications}
+                leaveRequests={tenantLeaveRequests}
+                onAddLeaveRequest={(lr) =>
+                  setLeaveRequests((prev) => [...prev, { ...lr, institutionId: activeInstId }])
+                }
+                settings={activeSettings}
+                documents={tenantKnowledgeDocs}
+                quizHistory={tenantQuizHistory}
+                onSaveQuizResult={(rec) =>
+                  setQuizHistory((prev) => [{ ...rec, institutionId: activeInstId }, ...prev])
+                }
+                onOpenAttendance={() => setActiveTool('attendance')}
+                onOpenRegister={() => setActiveTool('register')}
+                onLogout={() => handlePortalLogout('/student')}
+                eduos={eduosProps}
+              />
+            )
+          }
+        />
+
+        <Route
+          path="/teacher"
+          element={
+            <TeacherGateway
+              institutions={institutions}
+              users={users}
+              onNavigate={navigate}
+              onAuthenticateUser={handleAuthenticateUser}
+            />
+          }
+        />
+        <Route
+          path="/teacher/dashboard"
+          element={
+            currentUser?.role !== 'teacher' ? (
+              <Navigate to="/teacher" replace />
+            ) : activeTool ? (
+              renderPortalToolOverlay()
+            ) : (
+              <TeacherLayout
+                user={currentUser}
+                institution={activeInstitution}
+                users={tenantUsers}
+                courses={tenantCourses}
+                subjects={tenantSubjects}
+                timetable={tenantTimetable}
+                attendance={tenantAttendance}
+                onMarkStudentAttendance={(records) => {
+                  setAttendance((prev) => [
+                    ...prev,
+                    ...records.map((r) => ({
+                      ...r,
+                      institutionId: activeInstId,
+                      campusId: currentUser.campusId,
+                    })),
+                  ]);
+                  setAttendanceSuccessName(`${records.length} Student(s) Verified`);
+                  setTimeout(() => setAttendanceSuccessName(null), 2500);
+                }}
+                assignments={tenantAssignments}
+                onAddAssignment={(a) =>
+                  setAssignments((prev) => [
+                    ...prev,
+                    { ...a, institutionId: activeInstId, campusId: currentUser.campusId },
+                  ])
+                }
+                submissions={tenantSubmissions}
+                liveClasses={tenantLiveClasses}
+                onAddLiveClass={(lc) =>
+                  setLiveClasses((prev) => [
+                    ...prev,
+                    { ...lc, institutionId: activeInstId, campusId: currentUser.campusId },
+                  ])
+                }
+                onUpdateLiveClass={(lc) =>
+                  setLiveClasses((prev) =>
+                    prev.map((item) =>
+                      item.id === lc.id ? { ...lc, institutionId: activeInstId } : item
+                    )
+                  )
+                }
+                lectures={tenantLectures}
+                onAddLecture={(l) =>
+                  setLectures((prev) => [...prev, { ...l, institutionId: activeInstId }])
+                }
+                payrolls={tenantPayrolls}
+                messages={tenantMessages}
+                documents={tenantKnowledgeDocs}
+                onDocumentsChange={(docs) =>
+                  setKnowledgeDocs((prev) => mergeScoped(prev, activeInstId, docs))
+                }
+                onOpenAttendance={() => setActiveTool('attendance')}
+                onOpenGroupScan={() => setActiveTool('group_scan')}
+                onOpenRegister={() => setActiveTool('register')}
+                onLogout={() => handlePortalLogout('/teacher')}
+                events={tenantEvents}
+                eduos={eduosProps}
+              />
+            )
+          }
+        />
+
+        <Route
+          path="/staff"
+          element={
+            <StaffGateway
+              institutions={institutions}
+              users={users}
+              onNavigate={navigate}
+              onAuthenticateUser={handleAuthenticateUser}
+            />
+          }
+        />
+        <Route
+          path="/staff/dashboard"
+          element={
+            currentUser?.role !== 'staff' ? (
+              <Navigate to="/staff" replace />
+            ) : activeTool ? (
+              renderPortalToolOverlay()
+            ) : (
+              <StaffLayout
+                user={currentUser}
+                institution={activeInstitution}
+                users={tenantUsers}
+                courses={tenantCourses}
+                subjects={tenantSubjects}
+                attendance={tenantAttendance}
+                onLogCheckpoint={handleStaffCheckpoint}
+                certificates={tenantCertificates}
+                fees={tenantFees}
+                payrolls={tenantPayrolls}
+                leaveRequests={tenantLeaveRequests}
+                onUpdateLeaveRequests={(nextScoped) =>
+                  setLeaveRequests((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                documents={tenantKnowledgeDocs}
+                automatedNotifications={tenantNotifications}
+                messages={tenantMessages}
+                onOpenGateScanner={() => setActiveTool('gate_scanner')}
+                onOpenExitScanner={() => setActiveTool('gate_exit_scanner')}
+                onOpenAttendance={() => setActiveTool('attendance')}
+                onOpenRegister={() => setActiveTool('register')}
+                onLogout={() => handlePortalLogout('/staff')}
+                events={tenantEvents}
+                timetable={tenantTimetable}
+                liveClasses={tenantLiveClasses}
+                eduos={eduosProps}
+              />
+            )
+          }
+        />
+
+        <Route
+          path="/parent"
+          element={
+            <ParentGateway
+              institutions={institutions}
+              users={users}
+              currentUser={currentUser}
+              onNavigate={navigate}
+              onAuthenticateParent={(parentSession) =>
+                handleAuthenticateUser(parentSession, '/parent/dashboard')
+              }
+            />
+          }
+        />
+        <Route path="/parent/dashboard" element={renderParentPortal('/parent/dashboard')} />
+        <Route path="/parent/attendance" element={renderParentPortal('/parent/attendance')} />
+        <Route
+          path="/parent/academic-progress"
+          element={renderParentPortal('/parent/academic-progress')}
+        />
+        <Route
+          path="/parent/notifications"
+          element={renderParentPortal('/parent/notifications')}
+        />
+        <Route path="/parent/profile" element={renderParentPortal('/parent/profile')} />
+        <Route
+          path="/parent/*"
+          element={
+            currentUser?.role === 'parent' && linkedParentStudents.length > 0 ? (
+              <Navigate to="/parent/dashboard" replace />
+            ) : (
+              <Navigate to="/parent" replace />
+            )
+          }
+        />
+
+        <Route
+          path="/admin"
+          element={
+            <AdminGateway
+              institutions={institutions}
+              users={users}
+              onNavigate={navigate}
+              onAuthenticateAdmin={(adminUser) => {
+                logAuthEvent(adminUser, 'login');
+                setCurrentUser(adminUser);
+                navigate('/admin/dashboard');
+              }}
+            />
+          }
+        />
+        <Route
+          path="/admin/dashboard"
+          element={
+            currentUser?.role !== 'admin' ? (
+              <Navigate to="/admin" replace />
+            ) : (
+              <AdminLayout
+                institution={activeInstitution}
+                onUpdateInstitution={(updatedInst) =>
+                  setInstitutions((prev) =>
+                    prev.map((inst) => (inst.id === updatedInst.id ? updatedInst : inst))
+                  )
+                }
+                users={tenantUsers}
+                attendance={tenantAttendance}
+                onUpdateAttendance={(nextScoped) =>
+                  setAttendance((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                certificates={tenantCertificates}
+                payrolls={tenantPayrolls}
+                fees={tenantFees}
+                authLogs={tenantAuthLogs}
+                onUpdateUsers={(nextScoped) =>
+                  setUsers((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                onIssueCertificate={(c) =>
+                  setCertificates((prev) => [...prev, { ...c, institutionId: activeInstId }])
+                }
+                onUpdateCertificates={(nextScoped) =>
+                  setCertificates((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                onGeneratePayroll={(p) =>
+                  setPayrolls((prev) => [...prev, { ...p, institutionId: activeInstId }])
+                }
+                onProcessFee={(f) => {
+                  const tagged = { ...f, institutionId: activeInstId };
+                  setFees((prev) =>
+                    prev.some((item) => item.id === tagged.id)
+                      ? prev.map((item) => (item.id === tagged.id ? tagged : item))
+                      : [...prev, tagged]
+                  );
+                }}
+                onLogout={() => handlePortalLogout('/admin')}
+                assignments={tenantAssignments}
+                onUpdateAssignments={(nextScoped) =>
+                  setAssignments((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                liveClasses={tenantLiveClasses}
+                onUpdateLiveClasses={(nextScoped) =>
+                  setLiveClasses((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                events={tenantEvents}
+                onUpdateEvents={(nextScoped) =>
+                  setEvents((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                messages={tenantMessages}
+                onAddMessage={(m) =>
+                  setMessages((prev) => [...prev, { ...m, institutionId: activeInstId }])
+                }
+                isCampusMode={isSimulatingCampus}
+                onToggleCampus={() => setIsSimulatingCampus(!isSimulatingCampus)}
+                courses={tenantCourses}
+                onUpdateCourses={(nextScoped) =>
+                  setCourses((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                subjects={tenantSubjects}
+                onUpdateSubjects={(nextScoped) =>
+                  setSubjects((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                timetable={tenantTimetable}
+                onUpdateTimetable={(nextScoped) =>
+                  setTimetable((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                leaveRequests={tenantLeaveRequests}
+                onUpdateLeaveRequests={(nextScoped) =>
+                  setLeaveRequests((prev) => mergeScoped(prev, activeInstId, nextScoped))
+                }
+                automatedNotifications={tenantNotifications}
+                onSendAutomatedNotification={(records) =>
+                  setNotifications((prev) => [
+                    ...prev,
+                    ...records.map((r) => ({ ...r, institutionId: activeInstId })),
+                  ])
+                }
+                onDispatchAlert={(student, alertType, customMessage) =>
+                  handleDispatchAlertForInst(
+                    activeInstitution,
+                    activeSettings,
+                    student,
+                    alertType,
+                    customMessage
+                  )
+                }
+                settings={activeSettings}
+                onUpdateSettings={(nextSettings) =>
+                  setSettingsByInst((prev) => ({
+                    ...prev,
+                    [activeInstId]: { ...nextSettings, institutionId: activeInstId },
+                  }))
+                }
+                knowledgeDocuments={tenantKnowledgeDocs}
+                adminUser={currentUser}
+                eduos={eduosProps}
+              />
+            )
+          }
+        />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </>
   );
 };
