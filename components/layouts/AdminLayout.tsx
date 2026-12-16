@@ -64,6 +64,7 @@ import {
   Printer,
   Copy,
   Mail,
+  Camera,
 } from 'lucide-react';
 import { EduOSLogo } from '../EduOSLogo';
 import { EduOSReportHeader, EduOSReportFooter } from '../EduOSReportHeader';
@@ -76,6 +77,7 @@ import { GoogleClassroomHub } from '../workspace/GoogleClassroomHub';
 import { UniversityChatHub } from '../workspace/UniversityChatHub';
 import { OnlineMeetHub } from '../workspace/OnlineMeetHub';
 import { TasksAndAssignmentsHub } from '../workspace/TasksAndAssignmentsHub';
+import { CameraManagementWorkspace } from '../workspace/CameraManagementWorkspace';
 
 export type AdminNavTab =
   | 'dashboard'
@@ -91,6 +93,7 @@ export type AdminNavTab =
   | 'teachers'
   | 'staff'
   | 'attendance_analytics'
+  | 'cameras'
   | 'attendance_intelligence'
   | 'whatsapp_alerts'
   | 'academic_analytics'
@@ -163,6 +166,7 @@ const ADMIN_NAV: { id: AdminNavTab; label: string; icon: React.ReactNode }[] = [
   { id: 'staff', label: 'Staff', icon: <Briefcase className="w-4 h-4 shrink-0" /> },
   { id: 'attendance_intelligence', label: 'Attendance Intelligence', icon: <ShieldAlert className="w-4 h-4 shrink-0" /> },
   { id: 'attendance_analytics', label: 'Attendance Analytics', icon: <Activity className="w-4 h-4 shrink-0" /> },
+  { id: 'cameras', label: 'Cameras & Hubs', icon: <Camera className="w-4 h-4 shrink-0" /> },
   { id: 'whatsapp_alerts', label: 'Parent Alerts & WhatsApp', icon: <MessageSquare className="w-4 h-4 shrink-0" /> },
   { id: 'academic_analytics', label: 'Academic Analytics', icon: <BarChart3 className="w-4 h-4 shrink-0" /> },
   { id: 'departments', label: 'Departments', icon: <Building2 className="w-4 h-4 shrink-0" /> },
@@ -3316,6 +3320,17 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               onAppendSyncLog={eduos.onAppendSyncLog}
               onWorkspaceConnected={eduos.onWorkspaceConnected}
               onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {!isAddingUser && !editingUser && tab === 'cameras' && (
+            <CameraManagementWorkspace
+              institution={institution}
+              selectedCampusId={selectedCampusId}
+              courses={courses}
+              subjects={subjects}
+              timetable={timetable}
+              onNotify={notify}
             />
           )}
         </main>

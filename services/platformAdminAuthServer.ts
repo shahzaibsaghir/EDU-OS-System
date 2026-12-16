@@ -1,0 +1,1283 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import QRCode from 'qrcode';
+import { Express, NextFunction, Request, Response } from 'express';
+import {
+  AttendanceHubTokenRecord,
+  AttendanceHubTokenScope,
+  InstitutionSubscription,
+  PlatformAuthAuditEntry,
+  PlatformFailedAttempt,
+  PlatformGlobalSettings,
+  PlatformRecoveryCodeInfo,
+  SalesInquiry,
+} from '../types';
+import { eduosRepository, hashPassword, verifyPassword } from './eduosRepository';
+
+interface EncryptedPayload {
+  iv: string;
+  tag: string;
+  ciphertext: string;
+}
+
+export interface StoredAttendanceToken extends AttendanceHubTokenRecord {
+  tokenHash: string;
+}
+
+interface StoredRecoveryCode {
+  id: string;
+  label: string;
+  hint: string;
+  hash: string;
+  used: boolean;
+  usedAt?: string;
+}
+
+interface PlatformAdminStore {
+  configured: boolean;
+  pinHash?: string;
+  encryptedTotpSecret?: EncryptedPayload;
+  pendingEncryptedTotpSecret?: EncryptedPayload;
+  totpEnrolledAt?: string;
+  lastUsedTotpStep?: number;
+  recoveryCodeHashes: StoredRecoveryCode[];
+  pendingRecoveryCodeHashes?: StoredRecoveryCode[];
+  pendingRecoveryPlaintexts?: string[];
+  globalSettings: PlatformGlobalSettings;
+  loginAudits: PlatformAuthAuditEntry[];
+  failedAttempts: PlatformFailedAttempt[];
+  lockouts: Record<string, { failures: number; lockedUntil?: number }>;
+  attendanceHubTokens: StoredAttendanceToken[];
+}
+
+interface ChallengePayload {
+  kind: 'challenge';
+  sid: string;
+  stage: 'pin';
+  ip: string;
+  exp: number;
+}
+
+interface SessionPayload {
+  kind: 'session';
+  jti: string;
+  operator: string;
+  role: 'platform_admin';
+  exp: number;
+}
+
+interface AuthedRequest extends Request {
+  platformAdmin?: { operator: string; jti: string; exp: number };
+}
+
+export const DEFAULT_PLATFORM_GLOBAL_SETTINGS: PlatformGlobalSettings = {
+  platformName: 'EduOS · AI-Powered Education OS',
+  supportEmail: 'governance@eduos.edu',
+  maintenanceMode: false,
+  maintenanceBanner: '',
+  allowPublicInstitutionRequests: true,
+  requireAccreditationVerification: true,
+  defaultExpectedArrivalTime: '08:30',
+  defaultGracePeriodMinutes: 15,
+  maxFailedLoginAttempts: 5,
+  lockoutDurationMinutes: 15,
+  enforceBiometricGateConfidence: 80,
+  globalAiAssistantEnabled: true,
+  globalBiometricsEnabled: true,
+};
+
+const SESSION_SIGNING_SECRET =
+  process.env.PLATFORM_ADMIN_SESSION_SECRET ||
+  process.env.TENANT_SESSION_SECRET ||
+  crypto.randomBytes(32).toString('hex');
+
+const MAX_AUDIT_ROWS = 250;
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const SESSION_TTL_MS = 4 * 60 * 60 * 1000;
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const SESSION_COOKIE_NAME = 'eduos_platform_session';
+
+const revokedSessionIds = new Map<string, number>();
+
+let activeStorePath = path.join(process.cwd(), 'data', 'platform_admin.json');
+let activeKeyFilePath = path.join(process.cwd(), 'data', '.platform_totp.key');
+let cachedStore: PlatformAdminStore | null = null;
+
+function cleanRevokedSessions() {
+  const now = Date.now();
+  for (const [jti, exp] of revokedSessionIds.entries()) {
+    if (exp <= now) revokedSessionIds.delete(jti);
+  }
+}
+
+function getClientIp(req: Request): string {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  return String(ip).replace(/^::ffff:/, '');
+}
+
+function getUserAgent(req: Request): string {
+  return String(req.headers['user-agent'] || 'Unknown Client').slice(0, 140);
+}
+
+function timingSafeTextEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function signToken(payload: ChallengePayload | SessionPayload): string {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(body)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyToken<T extends ChallengePayload | SessionPayload>(
+  token: string,
+  expectedKind: T['kind']
+): T | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  if (!body || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(body)
+    .digest('base64url');
+  if (!timingSafeTextEqual(sig, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as T;
+    if (!parsed || parsed.kind !== expectedKind || typeof parsed.exp !== 'number') {
+      return null;
+    }
+    if (parsed.exp <= Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function encodeBase32(buffer: Buffer): string {
+  let bits = 0;
+  let value = 0;
+  let output = '';
+  for (let i = 0; i < buffer.length; i++) {
+    value = (value << 8) | buffer[i];
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return output;
+}
+
+function decodeBase32(base32: string): Buffer {
+  const cleaned = base32.toUpperCase().replace(/=+$/, '').replace(/[^A-Z2-7]/g, '');
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (let i = 0; i < cleaned.length; i++) {
+    const idx = BASE32_ALPHABET.indexOf(cleaned[i]);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+function computeTotpAtStep(secretBase32: string, stepCounter: number): string {
+  const key = decodeBase32(secretBase32);
+  const counterBuf = Buffer.alloc(8);
+  const high = Math.floor(stepCounter / 0x100000000);
+  const low = stepCounter >>> 0;
+  counterBuf.writeUInt32BE(high, 0);
+  counterBuf.writeUInt32BE(low, 4);
+
+  const hmac = crypto.createHmac('sha1', key).update(counterBuf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const binary =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(binary % 1000000).padStart(6, '0');
+}
+
+function verifyTotpCode(
+  secretBase32: string,
+  codeInput: string,
+  lastUsedStep?: number
+): { valid: boolean; matchedStep?: number; replayed?: boolean } {
+  const normalized = String(codeInput || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(normalized)) {
+    return { valid: false };
+  }
+  const currentStep = Math.floor(Date.now() / 1000 / 30);
+  for (const delta of [-1, 0, 1]) {
+    const step = currentStep + delta;
+    const expected = computeTotpAtStep(secretBase32, step);
+    if (timingSafeTextEqual(normalized, expected)) {
+      if (typeof lastUsedStep === 'number' && step <= lastUsedStep) {
+        return { valid: false, replayed: true };
+      }
+      return { valid: true, matchedStep: step };
+    }
+  }
+  return { valid: false };
+}
+
+function parseCookies(req: Request): Record<string, string> {
+  const header = req.headers.cookie;
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const key = part.slice(0, idx).trim();
+      const val = part.slice(idx + 1).trim();
+      out[key] = decodeURIComponent(val);
+    }
+  }
+  return out;
+}
+
+export function extractPlatformAdminSession(
+  req: Request
+): { session: SessionPayload; viaCookie: boolean } | null {
+  cleanRevokedSessions();
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    const verified = verifyToken<SessionPayload>(token, 'session');
+    if (verified && !revokedSessionIds.has(verified.jti)) {
+      return { session: verified, viaCookie: false };
+    }
+  }
+  const cookies = parseCookies(req);
+  const cookieToken = cookies[SESSION_COOKIE_NAME];
+  if (cookieToken) {
+    const verified = verifyToken<SessionPayload>(cookieToken, 'session');
+    if (verified && !revokedSessionIds.has(verified.jti)) {
+      return { session: verified, viaCookie: true };
+    }
+  }
+  return null;
+}
+
+function generateRecoveryCodeBatch(count = 5): {
+  plaintexts: string[];
+  stored: StoredRecoveryCode[];
+} {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const randChunk = (len: number) => {
+    const bytes = crypto.randomBytes(len);
+    let out = '';
+    for (let i = 0; i < len; i++) {
+      out += alphabet[bytes[i] % alphabet.length];
+    }
+    return out;
+  };
+
+  const plaintexts: string[] = [];
+  const stored: StoredRecoveryCode[] = [];
+  for (let i = 0; i < count; i++) {
+    const code = `EDUOS-${randChunk(4)}-${randChunk(4)}`;
+    plaintexts.push(code);
+    stored.push({
+      id: `rec-${Date.now()}-${i + 1}-${crypto.randomBytes(2).toString('hex')}`,
+      label: `Recovery Code ${i + 1}`,
+      hint: `${code.slice(0, 8)}••••${code.slice(-2)}`,
+      hash: hashPassword(code),
+      used: false,
+    });
+  }
+  return { plaintexts, stored };
+}
+
+function normalizeStore(parsed?: Partial<PlatformAdminStore> | null): PlatformAdminStore {
+  return {
+    configured: Boolean(parsed?.configured),
+    pinHash: parsed?.pinHash,
+    encryptedTotpSecret: parsed?.encryptedTotpSecret,
+    pendingEncryptedTotpSecret: parsed?.pendingEncryptedTotpSecret,
+    totpEnrolledAt: parsed?.totpEnrolledAt,
+    lastUsedTotpStep: parsed?.lastUsedTotpStep,
+    recoveryCodeHashes: Array.isArray(parsed?.recoveryCodeHashes)
+      ? parsed!.recoveryCodeHashes
+      : [],
+    pendingRecoveryCodeHashes: Array.isArray(parsed?.pendingRecoveryCodeHashes)
+      ? parsed!.pendingRecoveryCodeHashes
+      : undefined,
+    pendingRecoveryPlaintexts: Array.isArray(parsed?.pendingRecoveryPlaintexts)
+      ? parsed!.pendingRecoveryPlaintexts
+      : undefined,
+    globalSettings: {
+      ...DEFAULT_PLATFORM_GLOBAL_SETTINGS,
+      ...(parsed?.globalSettings || {}),
+    },
+    loginAudits: Array.isArray(parsed?.loginAudits) ? parsed!.loginAudits : [],
+    failedAttempts: Array.isArray(parsed?.failedAttempts) ? parsed!.failedAttempts : [],
+    lockouts: parsed?.lockouts && typeof parsed.lockouts === 'object' ? parsed.lockouts : {},
+    attendanceHubTokens: Array.isArray(parsed?.attendanceHubTokens)
+      ? parsed!.attendanceHubTokens
+      : [],
+  };
+}
+
+function getStoreSync(): PlatformAdminStore {
+  if (cachedStore) return cachedStore;
+  try {
+    if (fs.existsSync(activeStorePath)) {
+      const parsed = JSON.parse(fs.readFileSync(activeStorePath, 'utf8'));
+      cachedStore = normalizeStore(parsed);
+      return cachedStore;
+    }
+  } catch (err) {
+    console.error('Failed to load platform_admin store:', err);
+  }
+  cachedStore = normalizeStore(null);
+  return cachedStore;
+}
+
+function saveStoreSync(store: PlatformAdminStore) {
+  cachedStore = store;
+  eduosRepository.savePlatformAdminState(store, activeStorePath);
+}
+
+export function getPlatformGlobalSettings(): PlatformGlobalSettings {
+  return getStoreSync().globalSettings;
+}
+
+export function verifyAttendanceHubBearerToken(rawToken: string): {
+  valid: boolean;
+  reason?: string;
+  record?: StoredAttendanceToken;
+} {
+  if (!rawToken || !rawToken.startsWith('eduos_hub_')) {
+    return { valid: false, reason: 'Invalid Attendance Hub token format.' };
+  }
+  const store = getStoreSync();
+  const tokenHash = crypto.createHash('sha256').update(rawToken.trim()).digest('hex');
+  const found = store.attendanceHubTokens.find((t) => timingSafeTextEqual(t.tokenHash, tokenHash));
+  if (!found) {
+    return { valid: false, reason: 'Unrecognized Attendance Hub token.' };
+  }
+  if (found.status !== 'active') {
+    return { valid: false, reason: 'Attendance Hub token has been revoked.' };
+  }
+  if (new Date(found.expiresAt).getTime() <= Date.now()) {
+    return { valid: false, reason: 'Attendance Hub token has expired.' };
+  }
+  const inst = eduosRepository.getInstitutionById(found.institutionId);
+  if (!inst) {
+    return { valid: false, reason: 'Target institution not found.' };
+  }
+  if (inst.status === 'suspended') {
+    return { valid: false, reason: 'Target institution tenant is currently suspended.' };
+  }
+  return { valid: true, record: found };
+}
+
+export async function registerPlatformAdminRoutes(app: Express, dataDir: string) {
+  activeStorePath = path.join(dataDir, 'platform_admin.json');
+  activeKeyFilePath = path.join(dataDir, '.platform_totp.key');
+
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+
+  const initialLoaded = await eduosRepository.loadPlatformAdminState<PlatformAdminStore>(activeStorePath);
+  cachedStore = normalizeStore(initialLoaded);
+
+  function getTotpEncryptionKey(): Buffer {
+    const envKey = process.env.PLATFORM_ADMIN_TOTP_ENCRYPTION_KEY;
+    if (envKey && envKey.trim().length > 0) {
+      return crypto.createHash('sha256').update(envKey.trim()).digest();
+    }
+    if (fs.existsSync(activeKeyFilePath)) {
+      const hex = fs.readFileSync(activeKeyFilePath, 'utf8').trim();
+      if (/^[0-9a-f]{64}$/i.test(hex)) {
+        return Buffer.from(hex, 'hex');
+      }
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(activeKeyFilePath, generated, { encoding: 'utf8', mode: 0o600 });
+    return Buffer.from(generated, 'hex');
+  }
+
+  function encryptTotpSecret(secretBase32: string): EncryptedPayload {
+    const key = getTotpEncryptionKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const ciphertext = Buffer.concat([cipher.update(secretBase32, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return {
+      iv: iv.toString('hex'),
+      tag: tag.toString('hex'),
+      ciphertext: ciphertext.toString('hex'),
+    };
+  }
+
+  function decryptTotpSecret(payload: EncryptedPayload): string {
+    const key = getTotpEncryptionKey();
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      key,
+      Buffer.from(payload.iv, 'hex')
+    );
+    decipher.setAuthTag(Buffer.from(payload.tag, 'hex'));
+    const plain = Buffer.concat([
+      decipher.update(Buffer.from(payload.ciphertext, 'hex')),
+      decipher.final(),
+    ]);
+    return plain.toString('utf8');
+  }
+
+  function getEnvPin(): string {
+    return (process.env.PLATFORM_ADMIN_PIN || '').trim();
+  }
+
+  function isCredentialReady(store: PlatformAdminStore): boolean {
+    if (getEnvPin().length >= 4) return true;
+    return Boolean(store.configured && store.pinHash);
+  }
+
+  function checkPin(pinInput: string, store: PlatformAdminStore): boolean {
+    const envPin = getEnvPin();
+    if (envPin) {
+      return timingSafeTextEqual(pinInput, envPin);
+    }
+    return store.pinHash ? verifyPassword(pinInput, store.pinHash) : false;
+  }
+
+  function recordFailure(
+    store: PlatformAdminStore,
+    req: Request,
+    step: PlatformFailedAttempt['step'],
+    reason: string,
+    operatorAttempted?: string
+  ) {
+    const ip = getClientIp(req);
+    const entry: PlatformFailedAttempt = {
+      id: `fail-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      step,
+      ip,
+      usernameAttempted: operatorAttempted ? operatorAttempted.slice(0, 64) : 'Platform Admin',
+      reason,
+      userAgent: getUserAgent(req),
+      timestamp: new Date().toISOString(),
+    };
+    store.failedAttempts = [entry, ...store.failedAttempts].slice(0, MAX_AUDIT_ROWS);
+
+    const maxFailures = Math.max(3, Number(store.globalSettings.maxFailedLoginAttempts) || 5);
+    const lockWindowMs = Math.max(1, Number(store.globalSettings.lockoutDurationMinutes) || 15) * 60 * 1000;
+
+    const prevLock = store.lockouts[ip] || { failures: 0 };
+    const nextFailures = prevLock.failures + 1;
+    store.lockouts[ip] = {
+      failures: nextFailures,
+      lockedUntil: nextFailures >= maxFailures ? Date.now() + lockWindowMs : undefined,
+    };
+    saveStoreSync(store);
+  }
+
+  function recordAudit(
+    store: PlatformAdminStore,
+    req: Request,
+    event: PlatformAuthAuditEntry['event'],
+    operator = 'Platform Admin'
+  ) {
+    const entry: PlatformAuthAuditEntry = {
+      id: `auth-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      event,
+      username: operator,
+      ip: getClientIp(req),
+      userAgent: getUserAgent(req),
+      timestamp: new Date().toISOString(),
+    };
+    store.loginAudits = [entry, ...store.loginAudits].slice(0, MAX_AUDIT_ROWS);
+    saveStoreSync(store);
+  }
+
+  function isIpLocked(store: PlatformAdminStore, ip: string): number {
+    const record = store.lockouts[ip];
+    if (!record || !record.lockedUntil) return 0;
+    if (record.lockedUntil <= Date.now()) {
+      delete store.lockouts[ip];
+      saveStoreSync(store);
+      return 0;
+    }
+    return Math.ceil((record.lockedUntil - Date.now()) / 1000);
+  }
+
+  function extractAuthSession(req: Request): { session: SessionPayload; viaCookie: boolean } | null {
+    return extractPlatformAdminSession(req);
+  }
+
+  function isSameOriginMutation(req: Request): boolean {
+    const origin = req.headers.origin;
+    const host = (req.headers['x-forwarded-host'] || req.headers.host || '')
+      .toString()
+      .split(',')[0]
+      .trim();
+    if (origin && host) {
+      try {
+        const parsedOrigin = new URL(origin);
+        if (parsedOrigin.host === host) return true;
+      } catch {
+        return false;
+      }
+    }
+    return req.headers['x-requested-with'] === 'EduOS-Platform';
+  }
+
+  function requirePlatformAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+    const extracted = extractAuthSession(req);
+    if (!extracted) {
+      return res.status(401).json({ error: 'Platform Admin authentication required.' });
+    }
+    if (
+      extracted.viaCookie &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase()) &&
+      !isSameOriginMutation(req)
+    ) {
+      return res.status(403).json({ error: 'Cross-origin request blocked.' });
+    }
+    req.platformAdmin = {
+      operator: extracted.session.operator,
+      jti: extracted.session.jti,
+      exp: extracted.session.exp,
+    };
+    return next();
+  }
+
+  function setSessionCookie(res: Response, token: string) {
+    res.cookie(SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      partitioned: true,
+      path: '/',
+      maxAge: SESSION_TTL_MS,
+    });
+  }
+
+  function clearSessionCookie(res: Response) {
+    res.clearCookie(SESSION_COOKIE_NAME, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      partitioned: true,
+      path: '/',
+    });
+  }
+
+  // 1. Public Status Probe (NO secrets, only setup/session status)
+  app.get('/api/platform-admin/status', (req: Request, res: Response) => {
+    const store = getStoreSync();
+    const extracted = extractAuthSession(req);
+    const ip = getClientIp(req);
+    const lockSeconds = isIpLocked(store, ip);
+    res.json({
+      needsInitialSetup: !isCredentialReady(store),
+      totpEnrolled: Boolean(store.encryptedTotpSecret),
+      authenticated: Boolean(extracted),
+      operator: extracted ? extracted.session.operator : undefined,
+      lockedSeconds: lockSeconds,
+    });
+  });
+
+  // 2. First-Run PIN Bootstrap (Only when PLATFORM_ADMIN_PIN env is unset and store is unconfigured)
+  app.post('/api/platform-admin/bootstrap', (req: Request, res: Response) => {
+    const store = getStoreSync();
+    if (isCredentialReady(store)) {
+      return res.status(403).json({
+        error: 'Platform Access PIN is already configured.',
+      });
+    }
+
+    const cleanPin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!/^\d{4,12}$/.test(cleanPin)) {
+      return res.status(400).json({ error: 'Platform Access PIN must be 4 to 12 digits.' });
+    }
+
+    store.configured = true;
+    store.pinHash = hashPassword(cleanPin);
+    recordAudit(store, req, 'INITIAL_SETUP', 'Platform Admin');
+
+    return res.json({ ok: true, configured: true });
+  });
+
+  // 3. Step 1: Verify Platform Access PIN -> Immediately Prepare Step 2 (Authenticator TOTP / QR + Recovery Codes)
+  app.post('/api/platform-admin/auth/step-pin', async (req: Request, res: Response) => {
+    const store = getStoreSync();
+    if (!isCredentialReady(store)) {
+      return res.status(412).json({ error: 'Initial Platform Access PIN setup required.' });
+    }
+
+    const ip = getClientIp(req);
+    const lockSec = isIpLocked(store, ip);
+    if (lockSec > 0) {
+      recordFailure(store, req, 'LOCKOUT', `Blocked during ${lockSec}s lockout cooldown`);
+      return res.status(429).json({
+        error: `Too many failed verification attempts. Retry in ${Math.ceil(lockSec / 60)} minute(s).`,
+        lockedSeconds: lockSec,
+      });
+    }
+
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!pin || !checkPin(pin, store)) {
+      recordFailure(store, req, 'PIN', 'Invalid Platform Access PIN');
+      return res.status(401).json({ error: 'Invalid Platform Access PIN.' });
+    }
+
+    const challengeToken = signToken({
+      kind: 'challenge',
+      sid: crypto.randomBytes(16).toString('hex'),
+      stage: 'pin',
+      ip,
+      exp: Date.now() + CHALLENGE_TTL_MS,
+    });
+
+    if (store.encryptedTotpSecret) {
+      return res.json({
+        ok: true,
+        challengeToken,
+        totpSetupRequired: false,
+        recoveryCodesRemaining: store.recoveryCodeHashes.filter((r) => !r.used).length,
+      });
+    }
+
+    // First-time Authenticator enrollment: generate encrypted TOTP secret + 5 hashed recovery codes
+    let manualSecret: string;
+    let recoveryPlaintexts: string[];
+
+    if (
+      store.pendingEncryptedTotpSecret &&
+      store.pendingRecoveryCodeHashes &&
+      store.pendingRecoveryPlaintexts
+    ) {
+      manualSecret = decryptTotpSecret(store.pendingEncryptedTotpSecret);
+      recoveryPlaintexts = store.pendingRecoveryPlaintexts;
+    } else {
+      manualSecret = encodeBase32(crypto.randomBytes(20));
+      const batch = generateRecoveryCodeBatch(5);
+      store.pendingEncryptedTotpSecret = encryptTotpSecret(manualSecret);
+      store.pendingRecoveryCodeHashes = batch.stored;
+      store.pendingRecoveryPlaintexts = batch.plaintexts;
+      recoveryPlaintexts = batch.plaintexts;
+      saveStoreSync(store);
+    }
+
+    const issuer = 'EduOS';
+    const accountLabel = 'EduOS:PlatformAdmin';
+    const otpauthUri = `otpauth://totp/${encodeURIComponent(accountLabel)}?secret=${manualSecret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+    const qrCodeDataUrl = await QRCode.toDataURL(otpauthUri, {
+      width: 240,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0B2239', light: '#FFFFFF' },
+    });
+
+    return res.json({
+      ok: true,
+      challengeToken,
+      totpSetupRequired: true,
+      qrCodeDataUrl,
+      manualSecret,
+      recoveryCodes: recoveryPlaintexts,
+    });
+  });
+
+  // 4. Step 2: Verify Authenticator 6-Digit TOTP OR Single-Use Recovery Code & Mint Session
+  app.post('/api/platform-admin/auth/step-totp', (req: Request, res: Response) => {
+    const store = getStoreSync();
+    const ip = getClientIp(req);
+    const lockSec = isIpLocked(store, ip);
+    if (lockSec > 0) {
+      return res.status(429).json({
+        error: `Too many failed verification attempts. Retry in ${Math.ceil(lockSec / 60)} minute(s).`,
+        lockedSeconds: lockSec,
+      });
+    }
+
+    const challenge = verifyToken<ChallengePayload>(req.body?.challengeToken, 'challenge');
+    if (!challenge || challenge.stage !== 'pin' || challenge.ip !== ip) {
+      return res.status(401).json({ error: 'Authentication sequence expired. Restart at Step 1.' });
+    }
+
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const recoveryCode =
+      typeof req.body?.recoveryCode === 'string' ? req.body.recoveryCode.trim().toUpperCase() : '';
+    const isFirstEnrollment = !store.encryptedTotpSecret && Boolean(store.pendingEncryptedTotpSecret);
+
+    // Recovery Code fallback (not allowed on first-time setup; must verify authenticator first)
+    if (recoveryCode) {
+      if (isFirstEnrollment) {
+        return res.status(400).json({
+          error: 'Complete initial Authenticator verification with your 6-digit code first.',
+        });
+      }
+      const matched = store.recoveryCodeHashes.find(
+        (rc) => !rc.used && verifyPassword(recoveryCode, rc.hash)
+      );
+      if (!matched) {
+        recordFailure(
+          store,
+          req,
+          'RECOVERY',
+          'Invalid or already-consumed recovery code',
+          'Platform Admin'
+        );
+        return res.status(401).json({
+          error: 'Invalid or already used recovery code.',
+        });
+      }
+
+      matched.used = true;
+      matched.usedAt = new Date().toISOString();
+      delete store.lockouts[ip];
+      recordAudit(store, req, 'RECOVERY_CODE_USED', 'Platform Admin');
+
+      const sessionToken = signToken({
+        kind: 'session',
+        jti: crypto.randomBytes(16).toString('hex'),
+        operator: 'Platform Admin',
+        role: 'platform_admin',
+        exp: Date.now() + SESSION_TTL_MS,
+      });
+      setSessionCookie(res, sessionToken);
+      return res.json({
+        ok: true,
+        authenticated: true,
+        token: sessionToken,
+        usedRecoveryCode: matched.label,
+        admin: { username: 'Platform Admin' },
+      });
+    }
+
+    // Standard 6-digit Authenticator TOTP verification (Google Authenticator, Microsoft Authenticator, Authy)
+    const encryptedTarget = store.encryptedTotpSecret || store.pendingEncryptedTotpSecret;
+    if (!encryptedTarget) {
+      return res.status(400).json({ error: 'Authenticator secret not initialized. Restart login.' });
+    }
+
+    let plainSecret: string;
+    try {
+      plainSecret = decryptTotpSecret(encryptedTarget);
+    } catch {
+      return res.status(500).json({ error: 'Unable to decrypt stored authenticator secret.' });
+    }
+
+    const result = verifyTotpCode(plainSecret, code, store.lastUsedTotpStep);
+    if (!result.valid) {
+      recordFailure(
+        store,
+        req,
+        'TOTP',
+        result.replayed ? 'Replayed 6-digit TOTP code' : 'Invalid 6-digit Authenticator code',
+        'Platform Admin'
+      );
+      return res.status(401).json({
+        error: result.replayed
+          ? 'This 6-digit code was already used. Wait for the next code in your authenticator app.'
+          : 'Invalid 6-digit authenticator code.',
+      });
+    }
+
+    if (isFirstEnrollment && store.pendingEncryptedTotpSecret) {
+      store.encryptedTotpSecret = store.pendingEncryptedTotpSecret;
+      delete store.pendingEncryptedTotpSecret;
+      if (store.pendingRecoveryCodeHashes) {
+        store.recoveryCodeHashes = store.pendingRecoveryCodeHashes;
+      }
+      delete store.pendingRecoveryCodeHashes;
+      delete store.pendingRecoveryPlaintexts;
+      store.totpEnrolledAt = new Date().toISOString();
+      recordAudit(store, req, 'TOTP_ENROLLED', 'Platform Admin');
+    }
+
+    store.lastUsedTotpStep = result.matchedStep;
+    delete store.lockouts[ip];
+    recordAudit(store, req, 'LOGIN_SUCCESS', 'Platform Admin');
+
+    const sessionToken = signToken({
+      kind: 'session',
+      jti: crypto.randomBytes(16).toString('hex'),
+      operator: 'Platform Admin',
+      role: 'platform_admin',
+      exp: Date.now() + SESSION_TTL_MS,
+    });
+
+    setSessionCookie(res, sessionToken);
+    return res.json({
+      ok: true,
+      authenticated: true,
+      token: sessionToken,
+      totpJustEnrolled: isFirstEnrollment,
+      admin: { username: 'Platform Admin' },
+    });
+  });
+
+  // 5. Protected Session & Logout
+  app.get('/api/platform-admin/session', requirePlatformAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getStoreSync();
+    return res.json({
+      authenticated: true,
+      admin: { username: req.platformAdmin!.operator },
+      totpEnrolledAt: store.totpEnrolledAt,
+    });
+  });
+
+  app.post('/api/platform-admin/auth/logout', requirePlatformAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getStoreSync();
+    revokedSessionIds.set(req.platformAdmin!.jti, req.platformAdmin!.exp);
+    clearSessionCookie(res);
+    recordAudit(store, req, 'LOGOUT', req.platformAdmin!.operator);
+    return res.json({ ok: true });
+  });
+
+  // 6. Security Telemetry: Audits, Failed Attempts, Lockouts, Tokens, Recovery Codes, Hubs, Global Settings
+  app.get(
+    '/api/platform-admin/security-telemetry',
+    requirePlatformAdmin,
+    (_req: AuthedRequest, res: Response) => {
+      const store = getStoreSync();
+      const now = Date.now();
+      const activeLockouts = Object.entries(store.lockouts)
+        .filter(([, v]) => Boolean(v.lockedUntil && v.lockedUntil > now))
+        .map(([ip, v]) => ({
+          ip,
+          failures: v.failures,
+          remainingSeconds: Math.ceil(((v.lockedUntil || now) - now) / 1000),
+        }));
+
+      const publicTokens: AttendanceHubTokenRecord[] = store.attendanceHubTokens.map(
+        ({ tokenHash: _omit, ...rest }) => rest
+      );
+
+      const recoveryCodes: PlatformRecoveryCodeInfo[] = store.recoveryCodeHashes.map(
+        ({ hash: _omit, ...rest }) => rest
+      );
+
+      res.json({
+        loginAudits: store.loginAudits,
+        failedAttempts: store.failedAttempts,
+        activeLockouts,
+        attendanceHubTokens: publicTokens,
+        attendanceHubs: eduosRepository.getAttendanceHubs(),
+        recoveryCodes,
+        globalSettings: store.globalSettings,
+        totpEnrolledAt: store.totpEnrolledAt || null,
+        totpEncryptedAlgorithm: 'AES-256-GCM',
+        envOverridesActive: getEnvPin().length >= 4,
+        runtimeMetrics: {
+          uptimeSeconds: Math.floor(process.uptime()),
+          memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+          nodeVersion: process.version,
+          geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+          facePlusConfigured: Boolean(
+            process.env.FACEPLUSPLUS_API_KEY && process.env.FACEPLUSPLUS_API_SECRET
+          ),
+          supabaseConfigured: eduosRepository.isSupabaseConfigured(),
+          supabaseActive: eduosRepository.isSupabaseActive(),
+        },
+      });
+    }
+  );
+
+  // 7. Global Settings Management (Platform Admin only)
+  app.get(
+    '/api/platform-admin/global-settings',
+    requirePlatformAdmin,
+    (_req: AuthedRequest, res: Response) => {
+      const store = getStoreSync();
+      return res.json({ globalSettings: store.globalSettings });
+    }
+  );
+
+  app.put(
+    '/api/platform-admin/global-settings',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const store = getStoreSync();
+      const incoming = req.body || {};
+      const nextSettings: PlatformGlobalSettings = {
+        platformName:
+          typeof incoming.platformName === 'string' && incoming.platformName.trim()
+            ? incoming.platformName.trim().slice(0, 120)
+            : store.globalSettings.platformName,
+        supportEmail:
+          typeof incoming.supportEmail === 'string' && incoming.supportEmail.trim()
+            ? incoming.supportEmail.trim().slice(0, 120)
+            : store.globalSettings.supportEmail,
+        maintenanceMode: Boolean(incoming.maintenanceMode),
+        maintenanceBanner:
+          typeof incoming.maintenanceBanner === 'string'
+            ? incoming.maintenanceBanner.trim().slice(0, 280)
+            : store.globalSettings.maintenanceBanner,
+        allowPublicInstitutionRequests:
+          incoming.allowPublicInstitutionRequests !== undefined
+            ? Boolean(incoming.allowPublicInstitutionRequests)
+            : store.globalSettings.allowPublicInstitutionRequests,
+        requireAccreditationVerification:
+          incoming.requireAccreditationVerification !== undefined
+            ? Boolean(incoming.requireAccreditationVerification)
+            : store.globalSettings.requireAccreditationVerification,
+        defaultExpectedArrivalTime:
+          typeof incoming.defaultExpectedArrivalTime === 'string' &&
+          /^\d{2}:\d{2}$/.test(incoming.defaultExpectedArrivalTime)
+            ? incoming.defaultExpectedArrivalTime
+            : store.globalSettings.defaultExpectedArrivalTime,
+        defaultGracePeriodMinutes: Math.min(
+          Math.max(Number(incoming.defaultGracePeriodMinutes) || 15, 0),
+          120
+        ),
+        maxFailedLoginAttempts: Math.min(
+          Math.max(Number(incoming.maxFailedLoginAttempts) || 5, 3),
+          20
+        ),
+        lockoutDurationMinutes: Math.min(
+          Math.max(Number(incoming.lockoutDurationMinutes) || 15, 1),
+          120
+        ),
+        enforceBiometricGateConfidence: Math.min(
+          Math.max(Number(incoming.enforceBiometricGateConfidence) || 80, 50),
+          99
+        ),
+        globalAiAssistantEnabled:
+          incoming.globalAiAssistantEnabled !== undefined
+            ? Boolean(incoming.globalAiAssistantEnabled)
+            : store.globalSettings.globalAiAssistantEnabled,
+        globalBiometricsEnabled:
+          incoming.globalBiometricsEnabled !== undefined
+            ? Boolean(incoming.globalBiometricsEnabled)
+            : store.globalSettings.globalBiometricsEnabled,
+        updatedAt: new Date().toISOString(),
+        updatedBy: req.platformAdmin!.operator,
+      };
+
+      store.globalSettings = nextSettings;
+      recordAudit(store, req, 'GLOBAL_SETTINGS_UPDATED', req.platformAdmin!.operator);
+      eduosRepository.appendPlatformAudit(
+        req.platformAdmin!.operator,
+        'Updated Platform Global Settings',
+        `Maintenance: ${nextSettings.maintenanceMode ? 'ON' : 'OFF'} · Lockout: ${nextSettings.maxFailedLoginAttempts}x/${nextSettings.lockoutDurationMinutes}m`
+      );
+      return res.json({ ok: true, globalSettings: nextSettings });
+    }
+  );
+
+  // 8. Regenerate Single-Use Recovery Codes (requires valid current 6-digit TOTP code)
+  app.post(
+    '/api/platform-admin/security/regenerate-recovery-codes',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const store = getStoreSync();
+      const currentCode = typeof req.body?.currentCode === 'string' ? req.body.currentCode.trim() : '';
+      if (!store.encryptedTotpSecret) {
+        return res.status(400).json({ error: 'Authenticator TOTP must be enrolled first.' });
+      }
+      const plainSecret = decryptTotpSecret(store.encryptedTotpSecret);
+      const verified = verifyTotpCode(plainSecret, currentCode, store.lastUsedTotpStep);
+      if (!verified.valid) {
+        return res.status(401).json({
+          error: 'Enter your current valid 6-digit Authenticator code to regenerate recovery codes.',
+        });
+      }
+      store.lastUsedTotpStep = verified.matchedStep;
+      const batch = generateRecoveryCodeBatch(5);
+      store.recoveryCodeHashes = batch.stored;
+      recordAudit(store, req, 'RECOVERY_CODES_REGENERATED', req.platformAdmin!.operator);
+      eduosRepository.appendPlatformAudit(
+        req.platformAdmin!.operator,
+        'Regenerated 5 Platform Recovery Codes',
+        'Security Vault'
+      );
+
+      return res.json({
+        ok: true,
+        plaintextCodes: batch.plaintexts,
+        recoveryCodes: batch.stored.map(({ hash: _omit, ...rest }) => rest),
+      });
+    }
+  );
+
+  // 9. Clear IP Lockout
+  app.post(
+    '/api/platform-admin/security/clear-lockout',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const store = getStoreSync();
+      const ip = typeof req.body?.ip === 'string' ? req.body.ip.trim() : '';
+      if (!ip) return res.status(400).json({ error: 'IP address is required.' });
+      delete store.lockouts[ip];
+      saveStoreSync(store);
+      return res.json({ ok: true });
+    }
+  );
+
+  // 10. Rotate / Re-enroll Authenticator TOTP Secret
+  app.post(
+    '/api/platform-admin/security/rotate-totp',
+    requirePlatformAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      const store = getStoreSync();
+      const currentCode = typeof req.body?.currentCode === 'string' ? req.body.currentCode.trim() : '';
+      if (store.encryptedTotpSecret) {
+        const currentPlain = decryptTotpSecret(store.encryptedTotpSecret);
+        const verified = verifyTotpCode(currentPlain, currentCode, store.lastUsedTotpStep);
+        if (!verified.valid) {
+          return res.status(401).json({
+            error: 'Enter your current valid 6-digit Authenticator code to rotate the secret.',
+          });
+        }
+        store.lastUsedTotpStep = verified.matchedStep;
+      }
+
+      const nextSecret = encodeBase32(crypto.randomBytes(20));
+      store.pendingEncryptedTotpSecret = encryptTotpSecret(nextSecret);
+      saveStoreSync(store);
+
+      const accountLabel = 'EduOS:PlatformAdmin';
+      const otpauthUri = `otpauth://totp/${encodeURIComponent(accountLabel)}?secret=${nextSecret}&issuer=EduOS&algorithm=SHA1&digits=6&period=30`;
+      const qrCodeDataUrl = await QRCode.toDataURL(otpauthUri, {
+        width: 240,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#0B2239', light: '#FFFFFF' },
+      });
+
+      return res.json({
+        ok: true,
+        qrCodeDataUrl,
+        manualSecret: nextSecret,
+      });
+    }
+  );
+
+  app.post(
+    '/api/platform-admin/security/confirm-totp',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const store = getStoreSync();
+      if (!store.pendingEncryptedTotpSecret) {
+        return res.status(400).json({ error: 'No pending TOTP rotation found.' });
+      }
+      const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+      const pendingPlain = decryptTotpSecret(store.pendingEncryptedTotpSecret);
+      const verified = verifyTotpCode(pendingPlain, code);
+      if (!verified.valid) {
+        return res.status(401).json({ error: 'Invalid 6-digit verification code from new device.' });
+      }
+      store.encryptedTotpSecret = store.pendingEncryptedTotpSecret;
+      delete store.pendingEncryptedTotpSecret;
+      store.totpEnrolledAt = new Date().toISOString();
+      store.lastUsedTotpStep = verified.matchedStep;
+      recordAudit(store, req, 'TOTP_RESET', req.platformAdmin!.operator);
+      return res.json({ ok: true, totpEnrolledAt: store.totpEnrolledAt });
+    }
+  );
+
+  // 11. Attendance Hub Token Generation & Revocation
+  app.post(
+    '/api/platform-admin/attendance-tokens',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const store = getStoreSync();
+      const {
+        institutionId,
+        institutionName,
+        campusId,
+        campusName,
+        hubName,
+        scope = 'all_checkpoints',
+        validDays = 365,
+      } = req.body || {};
+
+      if (!institutionId || !institutionName || !hubName) {
+        return res
+          .status(400)
+          .json({ error: 'Institution and Attendance Hub name are required.' });
+      }
+
+      const allowedScopes: AttendanceHubTokenScope[] = [
+        'gate_entry',
+        'gate_exit',
+        'classroom_kiosk',
+        'all_checkpoints',
+      ];
+      const safeScope: AttendanceHubTokenScope = allowedScopes.includes(scope)
+        ? scope
+        : 'all_checkpoints';
+
+      const rawToken = `eduos_hub_${crypto.randomBytes(24).toString('hex')}`;
+      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+      const tokenPrefix = `${rawToken.slice(0, 16)}••••${rawToken.slice(-4)}`;
+      const days = Math.min(Math.max(Number(validDays) || 365, 7), 1095);
+      const createdAt = new Date();
+      const expiresAt = new Date(createdAt.getTime() + days * 24 * 60 * 60 * 1000);
+
+      const stored: StoredAttendanceToken = {
+        id: `hubtok-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        institutionId: String(institutionId),
+        institutionName: String(institutionName),
+        campusId: String(campusId || 'main'),
+        campusName: String(campusName || 'Main Campus'),
+        hubName: String(hubName).trim(),
+        scope: safeScope,
+        tokenPrefix,
+        tokenHash,
+        status: 'active',
+        createdBy: req.platformAdmin!.operator,
+        createdAt: createdAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      };
+
+      store.attendanceHubTokens = [stored, ...store.attendanceHubTokens];
+      saveStoreSync(store);
+      eduosRepository.appendPlatformAudit(
+        req.platformAdmin!.operator,
+        'Generated Attendance Hub Token',
+        `${institutionName} · ${stored.hubName}`
+      );
+
+      const { tokenHash: _omit, ...publicRecord } = stored;
+      return res.json({
+        ok: true,
+        record: publicRecord,
+        plaintextToken: rawToken,
+      });
+    }
+  );
+
+  app.post(
+    '/api/platform-admin/attendance-tokens/:id/revoke',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const store = getStoreSync();
+      const targetId = req.params.id;
+      const found = store.attendanceHubTokens.find((t) => t.id === targetId);
+      if (!found) {
+        return res.status(404).json({ error: 'Attendance Hub token not found.' });
+      }
+      found.status = 'revoked';
+      saveStoreSync(store);
+      eduosRepository.appendPlatformAudit(
+        req.platformAdmin!.operator,
+        'Revoked Attendance Hub Token',
+        `${found.institutionName} · ${found.hubName}`
+      );
+      return res.json({ ok: true });
+    }
+  );
+
+  // 12. Platform Admin Multi-Tenant Governance Endpoints
+  app.get('/api/platform/overview', requirePlatformAdmin, (_req: AuthedRequest, res: Response) => {
+    return res.json(eduosRepository.getPlatformOverview());
+  });
+
+  app.post(
+    '/api/platform/requests/:id/approve',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const result = eduosRepository.approveInstitutionRequest(
+        String(req.params.id),
+        req.platformAdmin!.operator
+      );
+      if (!result) {
+        return res.status(404).json({ error: 'Pending institution request not found.' });
+      }
+      return res.json({ ok: true, ...result });
+    }
+  );
+
+  app.post(
+    '/api/platform/requests/:id/reject',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const reason =
+        typeof req.body?.reason === 'string' && req.body.reason.trim()
+          ? req.body.reason.trim()
+          : 'Accreditation verification unsuccessful.';
+      const updated = eduosRepository.rejectInstitutionRequest(
+        String(req.params.id),
+        reason,
+        req.platformAdmin!.operator
+      );
+      if (!updated) {
+        return res.status(404).json({ error: 'Institution request not found.' });
+      }
+      return res.json({ ok: true, request: updated });
+    }
+  );
+
+  app.post(
+    '/api/platform/institutions/:id/toggle-status',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const updated = eduosRepository.toggleInstitutionStatus(
+        String(req.params.id),
+        req.platformAdmin!.operator
+      );
+      if (!updated) {
+        return res.status(404).json({ error: 'Institution not found.' });
+      }
+      return res.json({ ok: true, institution: updated });
+    }
+  );
+
+  app.put(
+    '/api/platform/institutions/:id/subscription',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const sub = req.body as InstitutionSubscription;
+      if (!sub || !sub.plan) {
+        return res.status(400).json({ error: 'Valid subscription payload is required.' });
+      }
+      const updated = eduosRepository.updateInstitutionSubscription(
+        String(req.params.id),
+        sub,
+        req.platformAdmin!.operator
+      );
+      if (!updated) {
+        return res.status(404).json({ error: 'Institution not found.' });
+      }
+      return res.json({ ok: true, institution: updated });
+    }
+  );
+
+  app.put(
+    '/api/platform/inquiries/:id/status',
+    requirePlatformAdmin,
+    (req: AuthedRequest, res: Response) => {
+      const status = req.body?.status as SalesInquiry['status'];
+      if (!['new', 'scheduled', 'contacted'].includes(status)) {
+        return res.status(400).json({ error: 'Invalid inquiry status.' });
+      }
+      const updated = eduosRepository.updateInquiryStatus(
+        String(req.params.id),
+        status,
+        req.platformAdmin!.operator
+      );
+      if (!updated) {
+        return res.status(404).json({ error: 'Sales inquiry not found.' });
+      }
+      return res.json({ ok: true, inquiry: updated });
+    }
+  );
+}

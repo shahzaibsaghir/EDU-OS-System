@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+.env
+data/platform_admin.json
+data/.platform_totp.key
+data/eduos_store.json
+

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import {
   User,
@@ -21,6 +21,7 @@ import {
   InstituteSettings,
   Institution,
   InstitutionRequest,
+  InstitutionSubscription,
   SalesInquiry,
   PlatformAuditEntry,
   KnowledgeDocument,
@@ -37,19 +38,9 @@ import {
   Campus,
   Faculty,
   Department,
+  AttendanceHubDevice,
 } from './types';
-import {
-  DEFAULT_INSTITUTIONS,
-  DEFAULT_INSTITUTION_REQUESTS,
-  DEFAULT_SALES_INQUIRIES,
-  DEFAULT_TENANT_COURSES,
-  DEFAULT_TENANT_SUBJECTS,
-  DEFAULT_TENANT_TIMETABLE,
-  DEFAULT_DEMO_USERS,
-  DEFAULT_DEMO_PARENTS,
-  buildDemoAttendanceSeeds,
-  buildEduOSSeeds,
-} from './constants/institutions';
+import { DEFAULT_INSTITUTIONS } from './constants/institutions';
 import { RegistrationForm } from './components/RegistrationForm';
 import { AttendanceMarker, AttendanceCapturePayload } from './components/AttendanceMarker';
 import { GroupAttendanceScanner } from './components/GroupAttendanceScanner';
@@ -57,6 +48,8 @@ import { detectFaceAndGetToken, enrollInFaceSet } from './services/facePlusServi
 import { extractFaceDescriptor } from './services/localFaceService';
 import { fetchKnowledgeDocuments } from './services/geminiService';
 import { initWorkspaceAuth } from './services/googleWorkspaceAuth';
+import { apiFetch, setPlatformAdminAuthToken, setTenantAuthToken } from './services/apiClient';
+import { EduOSLogo } from './components/EduOSLogo';
 import {
   DEFAULT_WHATSAPP_TEMPLATES,
   dispatchMultiChannelAlert,
@@ -70,9 +63,12 @@ import {
   TeacherGateway,
   StaffGateway,
   AdminGateway,
-  SuperAdminGateway,
   ParentGateway,
 } from './components/portals/PortalGateways';
+import {
+  PlatformAdminGateway,
+  PlatformAdminAuthSession,
+} from './components/portals/PlatformAdminGateway';
 import {
   RequestInstitutionAccessPage,
   CommercialInquiryPage,
@@ -81,7 +77,7 @@ import { StudentLayout } from './components/layouts/StudentLayout';
 import { TeacherLayout } from './components/layouts/TeacherLayout';
 import { StaffLayout } from './components/layouts/StaffLayout';
 import { AdminLayout } from './components/layouts/AdminLayout';
-import { SuperAdminLayout } from './components/layouts/SuperAdminLayout';
+import { PlatformAdminLayout } from './components/layouts/PlatformAdminLayout';
 import { ParentLayout, ParentRoutePath } from './components/layouts/ParentLayout';
 
 type ActivePortalTool =
@@ -92,9 +88,16 @@ type ActivePortalTool =
   | 'group_scan'
   | 'register';
 
-const DEMO_SEED_FLAG = 'orasoft_demo_intelligence_v1';
-const EDUOS_SEED_FLAG = 'orasoft_eduos_seeds_v1';
-const PARENT_SEED_FLAG = 'orasoft_parent_seeds_v1';
+interface PlatformOverviewData {
+  institutions: Institution[];
+  requests: InstitutionRequest[];
+  inquiries: SalesInquiry[];
+  users: User[];
+  attendance: AttendanceRecord[];
+  quizHistory: QuizHistoryRecord[];
+  auditLogs: PlatformAuditEntry[];
+  attendanceHubs: AttendanceHubDevice[];
+}
 
 const DEFAULT_WORKSPACE_CONFIG: GoogleWorkspaceTenantConfig = {
   sheetsSyncFrequency: 'manual',
@@ -135,15 +138,6 @@ const normalizePath = (rawPath: string): string => {
   return cleaned || '/';
 };
 
-const load = <T,>(key: string, def: T): T => {
-  try {
-    const saved = localStorage.getItem(key);
-    return saved ? (JSON.parse(saved) as T) : def;
-  } catch {
-    return def;
-  }
-};
-
 const mergeSeedById = <T extends { id: string }>(existing: T[], seeds: T[]): T[] => {
   const map = new Map<string, T>();
   existing.forEach((item) => map.set(item.id, item));
@@ -173,140 +167,55 @@ const mergeScoped = <T extends { institutionId?: string }>(
 const App: React.FC = () => {
   const routerNavigate = useNavigate();
   const location = useLocation();
-  const [currentUser, setCurrentUser] = useState<User | null>(() =>
-    load<User | null>('orasoft_active_session', null)
-  );
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isTenantLoading, setIsTenantLoading] = useState(false);
+  const [platformAdminSession, setPlatformAdminSession] =
+    useState<PlatformAdminAuthSession | null>(null);
   const [activeTool, setActiveTool] = useState<ActivePortalTool>(null);
   const [isSimulatingCampus, setIsSimulatingCampus] = useState(false);
   const [attendanceSuccessName, setAttendanceSuccessName] = useState<string | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
 
-  // --- MULTI-TENANT ORGANIZATIONS & PERSISTED PLATFORM STATE ---
-  const [institutions, setInstitutions] = useState<Institution[]>(() =>
-    mergeSeedById(load<Institution[]>('orasoft_institutions', []), DEFAULT_INSTITUTIONS)
-  );
-  const [institutionRequests, setInstitutionRequests] = useState<InstitutionRequest[]>(() =>
-    mergeSeedById(
-      load<InstitutionRequest[]>('orasoft_institution_requests', []),
-      DEFAULT_INSTITUTION_REQUESTS
-    )
-  );
-  const [salesInquiries, setSalesInquiries] = useState<SalesInquiry[]>(() =>
-    mergeSeedById(load<SalesInquiry[]>('orasoft_sales_inquiries', []), DEFAULT_SALES_INQUIRIES)
-  );
-  const [platformAuditLogs, setPlatformAuditLogs] = useState<PlatformAuditEntry[]>(() =>
-    load<PlatformAuditEntry[]>('orasoft_platform_audit', [])
-  );
-  const [users, setUsers] = useState<User[]>(() => {
-    let existing = load<User[]>('orasoft_users', []);
-    if (!localStorage.getItem(DEMO_SEED_FLAG)) {
-      existing = mergeSeedById(existing, DEFAULT_DEMO_USERS);
-    }
-    if (!localStorage.getItem(PARENT_SEED_FLAG)) {
-      existing = mergeSeedById(existing, DEFAULT_DEMO_PARENTS);
-    }
-    return existing;
+  // --- MULTI-TENANT ORGANIZATIONS & SERVER-HYDRATED STATE ---
+  const [institutions, setInstitutions] = useState<Institution[]>(DEFAULT_INSTITUTIONS);
+  const [platformOverview, setPlatformOverview] = useState<PlatformOverviewData>({
+    institutions: DEFAULT_INSTITUTIONS,
+    requests: [],
+    inquiries: [],
+    users: [],
+    attendance: [],
+    quizHistory: [],
+    auditLogs: [],
+    attendanceHubs: [],
   });
-  const [courses, setCourses] = useState<Course[]>(() =>
-    mergeSeedById(load<Course[]>('orasoft_courses', []), DEFAULT_TENANT_COURSES)
-  );
-  const [subjects, setSubjects] = useState<Subject[]>(() =>
-    mergeSeedById(load<Subject[]>('orasoft_subjects', []), DEFAULT_TENANT_SUBJECTS)
-  );
-  const [timetable, setTimetable] = useState<TimetableEntry[]>(() =>
-    mergeSeedById(load<TimetableEntry[]>('orasoft_timetable', []), DEFAULT_TENANT_TIMETABLE)
-  );
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>(() => {
-    const existing = load<AttendanceRecord[]>('orasoft_attendance', []);
-    if (!localStorage.getItem(DEMO_SEED_FLAG)) {
-      return mergeSeedById(existing, buildDemoAttendanceSeeds().attendance);
-    }
-    return existing;
-  });
-  const [certificates, setCertificates] = useState<Certificate[]>(() =>
-    load('orasoft_certificates', [])
-  );
-  const [payrolls, setPayrolls] = useState<Payroll[]>(() => load('orasoft_payrolls', []));
-  const [fees, setFees] = useState<FeeRecord[]>(() => load('orasoft_fees', []));
-  const [assignments, setAssignments] = useState<Assignment[]>(() =>
-    load('orasoft_assignments', [])
-  );
-  const [submissions, setSubmissions] = useState<Submission[]>(() =>
-    load('orasoft_submissions', [])
-  );
-  const [eduosSeeds] = useState(() =>
-    !localStorage.getItem(EDUOS_SEED_FLAG) ? buildEduOSSeeds() : null
-  );
-  const [liveClasses, setLiveClasses] = useState<LiveClass[]>(() => {
-    const existing = load<LiveClass[]>('orasoft_liveclasses', []);
-    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.liveClasses) : existing;
-  });
-  const [lectures, setLectures] = useState<Lecture[]>(() => load('orasoft_lectures', []));
-  const [events, setEvents] = useState<InstituteEvent[]>(() => {
-    const existing = load<InstituteEvent[]>('orasoft_events', [
-      {
-        id: '1',
-        institutionId: 'orasoft',
-        title: 'Institute Orientation',
-        date: '2025-09-01',
-        description: 'Welcome to EduOS — AI-Powered Education OS.',
-        type: 'workshop',
-      },
-    ]);
-    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.events) : existing;
-  });
-  const [messages, setMessages] = useState<SystemMessage[]>(() => load('orasoft_messages', []));
-  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(() =>
-    load('orasoft_leaveRequests', load('orasoft_leaves', []))
-  );
-  const [notifications, setNotifications] = useState<AutomatedNotification[]>(() => {
-    const existing = load<AutomatedNotification[]>('orasoft_notifications', []);
-    if (!localStorage.getItem(DEMO_SEED_FLAG)) {
-      return mergeSeedById(existing, buildDemoAttendanceSeeds().notifications);
-    }
-    return existing;
-  });
-  const [authLogs, setAuthLogs] = useState<AuthLog[]>(() => load('orasoft_auth_logs', []));
+  const [users, setUsers] = useState<User[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [certificates, setCertificates] = useState<Certificate[]>([]);
+  const [payrolls, setPayrolls] = useState<Payroll[]>([]);
+  const [fees, setFees] = useState<FeeRecord[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [liveClasses, setLiveClasses] = useState<LiveClass[]>([]);
+  const [lectures, setLectures] = useState<Lecture[]>([]);
+  const [events, setEvents] = useState<InstituteEvent[]>([]);
+  const [messages, setMessages] = useState<SystemMessage[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [notifications, setNotifications] = useState<AutomatedNotification[]>([]);
+  const [authLogs, setAuthLogs] = useState<AuthLog[]>([]);
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocument[]>([]);
-  const [quizHistory, setQuizHistory] = useState<QuizHistoryRecord[]>(() =>
-    load('orasoft_quiz_history', [])
-  );
-  const [chatChannels, setChatChannels] = useState<UniversityChatChannel[]>(() => {
-    const existing = load<UniversityChatChannel[]>('orasoft_chat_channels', []);
-    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.channels) : existing;
-  });
-  const [chatMessages, setChatMessages] = useState<UniversityChatMessage[]>(() => {
-    const existing = load<UniversityChatMessage[]>('orasoft_chat_messages', []);
-    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.chatMessages) : existing;
-  });
-  const [academicTasks, setAcademicTasks] = useState<AcademicTask[]>(() => {
-    const existing = load<AcademicTask[]>('orasoft_academic_tasks', []);
-    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.tasks) : existing;
-  });
-  const [classroomAnnouncements, setClassroomAnnouncements] = useState<ClassroomAnnouncement[]>(
-    () => {
-      const existing = load<ClassroomAnnouncement[]>('orasoft_classroom_announcements', []);
-      return eduosSeeds ? mergeSeedById(existing, eduosSeeds.classroomAnnouncements) : existing;
-    }
-  );
-  const [classroomMaterials, setClassroomMaterials] = useState<ClassroomMaterialItem[]>(() => {
-    const existing = load<ClassroomMaterialItem[]>('orasoft_classroom_materials', []);
-    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.classroomMaterials) : existing;
-  });
-  const [classroomGrades, setClassroomGrades] = useState<ClassroomGradeEntry[]>(() => {
-    const existing = load<ClassroomGradeEntry[]>('orasoft_classroom_grades', []);
-    return eduosSeeds ? mergeSeedById(existing, eduosSeeds.classroomGrades) : existing;
-  });
+  const [quizHistory, setQuizHistory] = useState<QuizHistoryRecord[]>([]);
+  const [chatChannels, setChatChannels] = useState<UniversityChatChannel[]>([]);
+  const [chatMessages, setChatMessages] = useState<UniversityChatMessage[]>([]);
+  const [academicTasks, setAcademicTasks] = useState<AcademicTask[]>([]);
+  const [classroomAnnouncements, setClassroomAnnouncements] = useState<ClassroomAnnouncement[]>([]);
+  const [classroomMaterials, setClassroomMaterials] = useState<ClassroomMaterialItem[]>([]);
+  const [classroomGrades, setClassroomGrades] = useState<ClassroomGradeEntry[]>([]);
   const [workspaceAuthRevision, setWorkspaceAuthRevision] = useState(0);
-  const [settingsByInst, setSettingsByInst] = useState<Record<string, InstituteSettings>>(() => {
-    const savedMap = load<Record<string, InstituteSettings> | null>(
-      'orasoft_settings_by_inst',
-      null
-    );
-    if (savedMap) return savedMap;
-    const legacySettings = load<InstituteSettings>('orasoft_settings', DEFAULT_SETTINGS);
-    return { orasoft: legacySettings };
-  });
+  const [settingsByInst, setSettingsByInst] = useState<Record<string, InstituteSettings>>({});
 
   // --- ACTIVE TENANT RESOLUTION ---
   const activeInstId = currentUser?.institutionId || 'orasoft';
@@ -422,6 +331,210 @@ const App: React.FC = () => {
     [activeSettings.googleWorkspace, workspaceAuthRevision]
   );
 
+  const currentUserRef = useRef<User | null>(currentUser);
+  currentUserRef.current = currentUser;
+  const activeSettingsRef = useRef<InstituteSettings>(activeSettings);
+  activeSettingsRef.current = activeSettings;
+
+  const persistCollection = useCallback(async (collection: string, items: any[]) => {
+    if (!currentUserRef.current || currentUserRef.current.role === 'parent') return;
+    try {
+      await apiFetch('/api/tenant/save', {
+        method: 'POST',
+        body: JSON.stringify({ collection, items }),
+      });
+    } catch (err) {
+      console.warn(`Failed to sync ${collection}:`, err);
+    }
+  }, []);
+
+  const persistSettings = useCallback(async (nextSettings: InstituteSettings) => {
+    if (!currentUserRef.current || currentUserRef.current.role === 'parent') return;
+    try {
+      await apiFetch('/api/tenant/save', {
+        method: 'POST',
+        body: JSON.stringify({ settings: nextSettings }),
+      });
+    } catch (err) {
+      console.warn('Failed to sync settings:', err);
+    }
+  }, []);
+
+  const persistInstitutionPatch = useCallback(async (patch: Partial<Institution>) => {
+    if (!currentUserRef.current || currentUserRef.current.role !== 'admin') return;
+    try {
+      await apiFetch('/api/tenant/save', {
+        method: 'POST',
+        body: JSON.stringify({ institutionPatch: patch }),
+      });
+    } catch (err) {
+      console.warn('Failed to sync institution update:', err);
+    }
+  }, []);
+
+  const persistAttendanceAppend = useCallback(async (records: AttendanceRecord[]) => {
+    if (!currentUserRef.current || currentUserRef.current.role === 'parent' || records.length === 0) {
+      return;
+    }
+    try {
+      await apiFetch('/api/tenant/attendance', {
+        method: 'POST',
+        body: JSON.stringify({ records }),
+      });
+    } catch (err) {
+      console.warn('Failed to sync attendance records:', err);
+    }
+  }, []);
+
+  const persistNotificationsAppend = useCallback(async (records: AutomatedNotification[]) => {
+    if (!currentUserRef.current || currentUserRef.current.role === 'parent' || records.length === 0) {
+      return;
+    }
+    try {
+      await apiFetch('/api/tenant/notifications', {
+        method: 'POST',
+        body: JSON.stringify({ records }),
+      });
+    } catch (err) {
+      console.warn('Failed to sync notifications:', err);
+    }
+  }, []);
+
+  const clearTenantState = useCallback(() => {
+    setUsers([]);
+    setCourses([]);
+    setSubjects([]);
+    setTimetable([]);
+    setAttendance([]);
+    setCertificates([]);
+    setPayrolls([]);
+    setFees([]);
+    setAssignments([]);
+    setSubmissions([]);
+    setLiveClasses([]);
+    setLectures([]);
+    setEvents([]);
+    setMessages([]);
+    setLeaveRequests([]);
+    setNotifications([]);
+    setAuthLogs([]);
+    setQuizHistory([]);
+    setChatChannels([]);
+    setChatMessages([]);
+    setAcademicTasks([]);
+    setClassroomAnnouncements([]);
+    setClassroomMaterials([]);
+    setClassroomGrades([]);
+    setSettingsByInst({});
+    setKnowledgeDocs([]);
+  }, []);
+
+  const loadPublicBootstrap = useCallback(async () => {
+    try {
+      const res = await fetch('/api/public/bootstrap', { credentials: 'include' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && Array.isArray(data?.institutions) && data.institutions.length > 0) {
+        setInstitutions(data.institutions);
+      }
+    } catch {
+      // Fallback keeps initial institution list
+    }
+  }, []);
+
+  const loadTenantState = useCallback(async (instId?: string) => {
+    setIsTenantLoading(true);
+    try {
+      const res = await apiFetch('/api/tenant/state');
+      if (!res.ok) return;
+      const data = await res.json();
+      const targetInstId = data.institution?.id || instId || 'orasoft';
+      if (data.institution) {
+        setInstitutions((prev) =>
+          prev.some((i) => i.id === data.institution.id)
+            ? prev.map((i) => (i.id === data.institution.id ? data.institution : i))
+            : [...prev, data.institution]
+        );
+      }
+      setUsers(Array.isArray(data.users) ? data.users : []);
+      setCourses(Array.isArray(data.courses) ? data.courses : []);
+      setSubjects(Array.isArray(data.subjects) ? data.subjects : []);
+      setTimetable(Array.isArray(data.timetable) ? data.timetable : []);
+      setAttendance(Array.isArray(data.attendance) ? data.attendance : []);
+      setCertificates(Array.isArray(data.certificates) ? data.certificates : []);
+      setPayrolls(Array.isArray(data.payrolls) ? data.payrolls : []);
+      setFees(Array.isArray(data.fees) ? data.fees : []);
+      setAssignments(Array.isArray(data.assignments) ? data.assignments : []);
+      setSubmissions(Array.isArray(data.submissions) ? data.submissions : []);
+      setLiveClasses(Array.isArray(data.liveClasses) ? data.liveClasses : []);
+      setLectures(Array.isArray(data.lectures) ? data.lectures : []);
+      setEvents(Array.isArray(data.events) ? data.events : []);
+      setMessages(Array.isArray(data.messages) ? data.messages : []);
+      setLeaveRequests(Array.isArray(data.leaveRequests) ? data.leaveRequests : []);
+      setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
+      setAuthLogs(Array.isArray(data.authLogs) ? data.authLogs : []);
+      setQuizHistory(Array.isArray(data.quizHistory) ? data.quizHistory : []);
+      setChatChannels(Array.isArray(data.chatChannels) ? data.chatChannels : []);
+      setChatMessages(Array.isArray(data.chatMessages) ? data.chatMessages : []);
+      setAcademicTasks(Array.isArray(data.academicTasks) ? data.academicTasks : []);
+      setClassroomAnnouncements(
+        Array.isArray(data.classroomAnnouncements) ? data.classroomAnnouncements : []
+      );
+      setClassroomMaterials(
+        Array.isArray(data.classroomMaterials) ? data.classroomMaterials : []
+      );
+      setClassroomGrades(Array.isArray(data.classroomGrades) ? data.classroomGrades : []);
+      if (data.settings) {
+        setSettingsByInst((prev) => ({
+          ...prev,
+          [targetInstId]: { ...DEFAULT_SETTINGS, ...data.settings, institutionId: targetInstId },
+        }));
+      }
+    } catch (err) {
+      console.warn('Could not load tenant state:', err);
+    } finally {
+      setIsTenantLoading(false);
+    }
+  }, []);
+
+  const buildPlatformHeaders = useCallback((tokenOverride?: string | null) => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'EduOS-Platform',
+    };
+    const tok = tokenOverride !== undefined ? tokenOverride : platformAdminSession?.token;
+    if (tok) headers.Authorization = `Bearer ${tok}`;
+    return headers;
+  }, [platformAdminSession?.token]);
+
+  const loadPlatformOverview = useCallback(
+    async (sessionOverride?: PlatformAdminAuthSession | null) => {
+      const session = sessionOverride !== undefined ? sessionOverride : platformAdminSession;
+      if (!session) return;
+      try {
+        const res = await fetch('/api/platform/overview', {
+          headers: buildPlatformHeaders(session.token),
+          credentials: 'include',
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data) {
+          setPlatformOverview({
+            institutions: Array.isArray(data.institutions) ? data.institutions : [],
+            requests: Array.isArray(data.requests) ? data.requests : [],
+            inquiries: Array.isArray(data.inquiries) ? data.inquiries : [],
+            users: Array.isArray(data.users) ? data.users : [],
+            attendance: Array.isArray(data.attendance) ? data.attendance : [],
+            quizHistory: Array.isArray(data.quizHistory) ? data.quizHistory : [],
+            auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs : [],
+            attendanceHubs: Array.isArray(data.attendanceHubs) ? data.attendanceHubs : [],
+          });
+        }
+      } catch (err) {
+        console.warn('Failed to load Platform Overview:', err);
+      }
+    },
+    [platformAdminSession, buildPlatformHeaders]
+  );
+
   // --- ROUTING HELPERS ---
   const navigate = useCallback(
     (path: string) => {
@@ -437,27 +550,6 @@ const App: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [location.pathname]);
 
-  // Persist active portal session across reloads
-  useEffect(() => {
-    if (currentUser) {
-      localStorage.setItem('orasoft_active_session', JSON.stringify(currentUser));
-    } else {
-      localStorage.removeItem('orasoft_active_session');
-    }
-  }, [currentUser]);
-
-  useEffect(() => {
-    if (!localStorage.getItem(DEMO_SEED_FLAG)) {
-      localStorage.setItem(DEMO_SEED_FLAG, '1');
-    }
-    if (!localStorage.getItem(EDUOS_SEED_FLAG)) {
-      localStorage.setItem(EDUOS_SEED_FLAG, '1');
-    }
-    if (!localStorage.getItem(PARENT_SEED_FLAG)) {
-      localStorage.setItem(PARENT_SEED_FLAG, '1');
-    }
-  }, []);
-
   useEffect(() => {
     const unsubscribe = initWorkspaceAuth(
       activeInstId,
@@ -467,30 +559,66 @@ const App: React.FC = () => {
     return () => unsubscribe();
   }, [activeInstId]);
 
-  // Health Diagnostics (run once)
-  useEffect(() => {
-    fetch('/api/health')
-      .then((r) => r.json())
-      .then((health) => {
-        console.log('--- 🛠️ ORASOFT SYSTEM DIAGNOSTICS ---');
-        console.log(
-          'Server-Side Gemini AI:',
-          health.geminiConfigured ? '✅ READY' : '❌ MISSING (Check .env file)'
-        );
-        console.log('Face++ API Key:', process.env.FACEPLUSPLUS_API_KEY ? '✅ LOADED' : '❌ MISSING');
-        console.log(
-          'Face++ API Secret:',
-          process.env.FACEPLUSPLUS_API_SECRET ? '✅ LOADED' : '❌ MISSING'
-        );
-        console.log('-------------------------------------');
-      })
-      .catch(() => {});
-  }, []);
-
-  // Load Knowledge Base Documents scoped to active institution
+  // Initial Public Bootstrap, Health Diagnostics, & Server Session Restore
   useEffect(() => {
     let cancelled = false;
-    fetchKnowledgeDocuments(undefined, activeInstId)
+    const bootstrap = async () => {
+      await loadPublicBootstrap();
+      try {
+        const healthRes = await fetch('/api/health');
+        const health = await healthRes.json();
+        if (!cancelled) {
+          console.log('--- 🛠️ EDUOS SYSTEM DIAGNOSTICS ---');
+          console.log(
+            'Server-Side Gemini AI:',
+            health.geminiConfigured ? '✅ READY' : '❌ MISSING (Check .env file)'
+          );
+          console.log(
+            'Server-Side Face++ Biometrics:',
+            health.facePlusConfigured ? '✅ READY' : 'ℹ️ Local descriptor fallback active'
+          );
+          console.log(
+            'Database Persistence:',
+            health.supabaseActive ? '✅ SUPABASE POSTGRESQL' : 'ℹ️ Local Encrypted/JSON Store'
+          );
+          console.log('-----------------------------------');
+        }
+      } catch {
+        // Ignore diagnostic failure
+      }
+
+      try {
+        const sessRes = await apiFetch('/api/auth/session');
+        const sessData = await sessRes.json().catch(() => null);
+        if (!cancelled && sessRes.ok && sessData?.authenticated && sessData.user) {
+          setCurrentUser(sessData.user);
+          await loadTenantState(sessData.user.institutionId);
+        }
+      } catch {
+        // Unauthenticated visitor
+      } finally {
+        if (!cancelled) setAuthChecked(true);
+      }
+    };
+    void bootstrap();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadPublicBootstrap, loadTenantState]);
+
+  // Keep Platform Admin bearer token synchronized with apiClient for Knowledge Base oversight
+  useEffect(() => {
+    setPlatformAdminAuthToken(platformAdminSession?.token || null);
+  }, [platformAdminSession]);
+
+  // Load Knowledge Base Documents scoped to signed-in institution (or globally for Platform Admin)
+  useEffect(() => {
+    if (!currentUser && !platformAdminSession) {
+      setKnowledgeDocs([]);
+      return;
+    }
+    let cancelled = false;
+    fetchKnowledgeDocuments(undefined, currentUser ? activeInstId : undefined)
       .then((docs) => {
         if (!cancelled) {
           setKnowledgeDocs(docs);
@@ -500,74 +628,13 @@ const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeInstId]);
+  }, [activeInstId, currentUser, platformAdminSession]);
 
-  // Sync Data to LocalStorage
+  // Hydrate Platform Admin multi-tenant governance state
   useEffect(() => {
-    const data = {
-      orasoft_institutions: institutions,
-      orasoft_institution_requests: institutionRequests,
-      orasoft_sales_inquiries: salesInquiries,
-      orasoft_platform_audit: platformAuditLogs,
-      orasoft_users: users,
-      orasoft_courses: courses,
-      orasoft_subjects: subjects,
-      orasoft_timetable: timetable,
-      orasoft_attendance: attendance,
-      orasoft_certificates: certificates,
-      orasoft_payrolls: payrolls,
-      orasoft_fees: fees,
-      orasoft_assignments: assignments,
-      orasoft_submissions: submissions,
-      orasoft_liveclasses: liveClasses,
-      orasoft_lectures: lectures,
-      orasoft_events: events,
-      orasoft_messages: messages,
-      orasoft_leaveRequests: leaveRequests,
-      orasoft_notifications: notifications,
-      orasoft_auth_logs: authLogs,
-      orasoft_settings_by_inst: settingsByInst,
-      orasoft_settings: settingsByInst.orasoft || DEFAULT_SETTINGS,
-      orasoft_quiz_history: quizHistory,
-      orasoft_chat_channels: chatChannels,
-      orasoft_chat_messages: chatMessages,
-      orasoft_academic_tasks: academicTasks,
-      orasoft_classroom_announcements: classroomAnnouncements,
-      orasoft_classroom_materials: classroomMaterials,
-      orasoft_classroom_grades: classroomGrades,
-    };
-    Object.entries(data).forEach(([key, val]) => localStorage.setItem(key, JSON.stringify(val)));
-  }, [
-    institutions,
-    institutionRequests,
-    salesInquiries,
-    platformAuditLogs,
-    users,
-    courses,
-    subjects,
-    timetable,
-    attendance,
-    certificates,
-    payrolls,
-    fees,
-    assignments,
-    submissions,
-    liveClasses,
-    lectures,
-    events,
-    messages,
-    leaveRequests,
-    notifications,
-    authLogs,
-    settingsByInst,
-    quizHistory,
-    chatChannels,
-    chatMessages,
-    academicTasks,
-    classroomAnnouncements,
-    classroomMaterials,
-    classroomGrades,
-  ]);
+    if (!platformAdminSession) return;
+    void loadPlatformOverview(platformAdminSession);
+  }, [platformAdminSession, loadPlatformOverview]);
 
   const handleDispatchAlertForInst = useCallback(
     async (
@@ -606,13 +673,17 @@ const App: React.FC = () => {
       });
       if (created.length > 0) {
         setNotifications((prev) => [...prev, ...created]);
+        void persistNotificationsAppend(created);
       }
     },
-    []
+    [persistNotificationsAppend]
   );
 
-  // Automated Campus Absence & Class Absence Check scoped per institution
+  // Automated Campus Absence & Class Absence Check (runs only for authenticated Admin/Teacher/Staff in active tenant)
   useEffect(() => {
+    if (!currentUser || !['admin', 'teacher', 'staff'].includes(currentUser.role) || !activeInstitution) {
+      return;
+    }
     const dispatchedKeys = new Set<string>();
 
     const checkAbsences = async () => {
@@ -620,147 +691,135 @@ const App: React.FC = () => {
       const today = now.toISOString().split('T')[0];
       const todayWeekday = now.toLocaleDateString('en-US', { weekday: 'long' });
       const currentMinutes = now.getHours() * 60 + now.getMinutes();
-      const nextSettingsMap: Record<string, InstituteSettings> = {};
-      let settingsChanged = false;
 
-      for (const inst of institutions) {
-        const instSettings = {
-          ...DEFAULT_SETTINGS,
-          ...(settingsByInst[inst.id] || {}),
-          institutionId: inst.id,
-        };
-        const targetTimeStr = instSettings.expectedArrivalTime || instSettings.absenceCheckTime || '08:30';
-        const [hour, minute] = targetTimeStr.split(':').map(Number);
-        const checkTime = new Date();
-        checkTime.setHours(hour || 8, minute || 30, 0, 0);
+      const inst = activeInstitution;
+      const instSettings = {
+        ...DEFAULT_SETTINGS,
+        ...(settingsByInst[inst.id] || {}),
+        institutionId: inst.id,
+      };
+      const targetTimeStr = instSettings.expectedArrivalTime || instSettings.absenceCheckTime || '08:30';
+      const [hour, minute] = targetTimeStr.split(':').map(Number);
+      const checkTime = new Date();
+      checkTime.setHours(hour || 8, minute || 30, 0, 0);
 
-        const activeStudents = users.filter(
-          (u) => belongsToInst(u, inst.id) && u.role === 'student' && u.status === 'active'
-        );
+      const activeStudents = tenantUsers.filter(
+        (u) => u.role === 'student' && u.status === 'active'
+      );
 
-        // 1. Campus Gate Absence Alert past Expected Arrival Time
-        if (now > checkTime && instSettings.lastAbsenceCheckDate !== today) {
-          for (const student of activeStudents) {
-            const hasArrived = attendance.some(
-              (a) =>
-                belongsToInst(a, inst.id) &&
-                a.userId === student.id &&
-                (a.type === 'gate' || a.type === 'class') &&
-                a.date === today
-            );
-            const alreadySentToday = notifications.some(
-              (n) =>
-                belongsToInst(n, inst.id) &&
-                n.userId === student.id &&
-                n.alertType === 'absence' &&
-                n.timestamp.startsWith(today)
-            );
-            if (!hasArrived && !alreadySentToday) {
-              const tpl =
-                instSettings.whatsappConfig?.templates?.absence || DEFAULT_WHATSAPP_TEMPLATES.absence;
-              const msg = renderAlertTemplate(tpl, {
-                institution: inst.shortCode,
-                student: student.name,
-                rollNo: student.rollNo || student.id,
-                time: targetTimeStr,
-              });
-              await handleDispatchAlertForInst(inst, instSettings, student, 'absence', msg);
-            }
-          }
-
-          nextSettingsMap[inst.id] = {
-            ...instSettings,
-            lastAbsenceCheckDate: today,
-          };
-          settingsChanged = true;
-        }
-
-        // 2. Classroom Absence Alert: Student entered Campus Gate today, lecture started +15m ago, no class record
-        const instTimetable = timetable.filter(
-          (t) => belongsToInst(t, inst.id) && t.day === todayWeekday
-        );
+      // 1. Campus Gate Absence Alert past Expected Arrival Time
+      if (now > checkTime && instSettings.lastAbsenceCheckDate !== today) {
         for (const student of activeStudents) {
-          const enteredGateToday = attendance.some(
+          const hasArrived = tenantAttendance.some(
             (a) =>
-              belongsToInst(a, inst.id) &&
               a.userId === student.id &&
-              a.type === 'gate' &&
+              (a.type === 'gate' || a.type === 'class') &&
               a.date === today
           );
-          if (!enteredGateToday) continue;
-
-          const studentSlots = instTimetable.filter(
-            (t) => !student.course || t.courseId === student.course
+          const alreadySentToday = tenantNotifications.some(
+            (n) =>
+              n.userId === student.id &&
+              n.alertType === 'absence' &&
+              n.timestamp.startsWith(today)
           );
-          for (const slot of studentSlots) {
-            const [sHour, sMin] = slot.startTime.split(':').map(Number);
-            const slotStartPlus15 = (sHour || 0) * 60 + (sMin || 0) + 15;
-            if (currentMinutes < slotStartPlus15) continue;
-
-            const attendedLecture = attendance.some(
-              (a) =>
-                belongsToInst(a, inst.id) &&
-                a.userId === student.id &&
-                a.type === 'class' &&
-                a.date === today &&
-                a.subjectId === slot.subjectId
-            );
-            if (attendedLecture) continue;
-
-            const subject = subjects.find((s) => s.id === slot.subjectId);
-            const subTitle = subject?.title || slot.subjectId;
-            const dedupeKey = `${inst.id}:${today}:${student.id}:${slot.subjectId}`;
-            const alreadyAlerted =
-              dispatchedKeys.has(dedupeKey) ||
-              notifications.some(
-                (n) =>
-                  belongsToInst(n, inst.id) &&
-                  n.userId === student.id &&
-                  n.alertType === 'class_absence' &&
-                  n.timestamp.startsWith(today) &&
-                  n.message.includes(subTitle)
-              );
-
-            if (!alreadyAlerted) {
-              dispatchedKeys.add(dedupeKey);
-              const tpl =
-                instSettings.whatsappConfig?.templates?.class_absence ||
-                DEFAULT_WHATSAPP_TEMPLATES.class_absence;
-              const msg = renderAlertTemplate(tpl, {
-                institution: inst.shortCode,
-                student: student.name,
-                rollNo: student.rollNo || student.id,
-                subject: subTitle,
-                classroom: slot.classroom || 'Academic Room',
-                time: slot.startTime,
-              });
-              await handleDispatchAlertForInst(inst, instSettings, student, 'class_absence', msg);
-            }
+          if (!hasArrived && !alreadySentToday) {
+            const tpl =
+              instSettings.whatsappConfig?.templates?.absence || DEFAULT_WHATSAPP_TEMPLATES.absence;
+            const msg = renderAlertTemplate(tpl, {
+              institution: inst.shortCode,
+              student: student.name,
+              rollNo: student.rollNo || student.id,
+              time: targetTimeStr,
+            });
+            await handleDispatchAlertForInst(inst, instSettings, student, 'absence', msg);
           }
         }
+
+        const updatedSettings: InstituteSettings = {
+          ...instSettings,
+          lastAbsenceCheckDate: today,
+        };
+        setSettingsByInst((prev) => ({ ...prev, [inst.id]: updatedSettings }));
+        void persistSettings(updatedSettings);
       }
 
-      if (settingsChanged) {
-        setSettingsByInst((prev) => ({ ...prev, ...nextSettingsMap }));
+      // 2. Classroom Absence Alert: Student entered Campus Gate today, lecture started +15m ago, no class record
+      const instTimetable = tenantTimetable.filter((t) => t.day === todayWeekday);
+      for (const student of activeStudents) {
+        const enteredGateToday = tenantAttendance.some(
+          (a) => a.userId === student.id && a.type === 'gate' && a.date === today
+        );
+        if (!enteredGateToday) continue;
+
+        const studentSlots = instTimetable.filter(
+          (t) => !student.course || t.courseId === student.course
+        );
+        for (const slot of studentSlots) {
+          const [sHour, sMin] = slot.startTime.split(':').map(Number);
+          const slotStartPlus15 = (sHour || 0) * 60 + (sMin || 0) + 15;
+          if (currentMinutes < slotStartPlus15) continue;
+
+          const attendedLecture = tenantAttendance.some(
+            (a) =>
+              a.userId === student.id &&
+              a.type === 'class' &&
+              a.date === today &&
+              a.subjectId === slot.subjectId
+          );
+          if (attendedLecture) continue;
+
+          const subject = tenantSubjects.find((s) => s.id === slot.subjectId);
+          const subTitle = subject?.title || slot.subjectId;
+          const dedupeKey = `${inst.id}:${today}:${student.id}:${slot.subjectId}`;
+          const alreadyAlerted =
+            dispatchedKeys.has(dedupeKey) ||
+            tenantNotifications.some(
+              (n) =>
+                n.userId === student.id &&
+                n.alertType === 'class_absence' &&
+                n.timestamp.startsWith(today) &&
+                n.message.includes(subTitle)
+            );
+
+          if (!alreadyAlerted) {
+            dispatchedKeys.add(dedupeKey);
+            const tpl =
+              instSettings.whatsappConfig?.templates?.class_absence ||
+              DEFAULT_WHATSAPP_TEMPLATES.class_absence;
+            const msg = renderAlertTemplate(tpl, {
+              institution: inst.shortCode,
+              student: student.name,
+              rollNo: student.rollNo || student.id,
+              subject: subTitle,
+              classroom: slot.classroom || 'Academic Room',
+              time: slot.startTime,
+            });
+            await handleDispatchAlertForInst(inst, instSettings, student, 'class_absence', msg);
+          }
+        }
       }
     };
 
     const timer = setInterval(checkAbsences, 60000);
-    checkAbsences();
+    void checkAbsences();
     return () => clearInterval(timer);
   }, [
-    institutions,
-    users,
-    attendance,
-    timetable,
-    subjects,
-    notifications,
+    currentUser,
+    activeInstitution,
+    tenantUsers,
+    tenantAttendance,
+    tenantTimetable,
+    tenantSubjects,
+    tenantNotifications,
     settingsByInst,
     handleDispatchAlertForInst,
+    persistSettings,
   ]);
 
-  // Automated Fee Notifications, Certificate Approval Requests & Semester Updates (Tenant-Scoped)
+  // Automated Fee Notifications, Certificate Approval Requests & Semester Updates (Admin-only in active tenant)
   useEffect(() => {
+    if (currentUser?.role !== 'admin' || !activeInstitution) return;
+
     const runAutomatedChecks = () => {
       const now = new Date();
       const today = now.toISOString().split('T')[0];
@@ -768,339 +827,317 @@ const App: React.FC = () => {
 
       const newNotifications: AutomatedNotification[] = [];
       const newMessages: SystemMessage[] = [];
-      let updatedUsers = [...users];
+      let updatedUsers = [...tenantUsers];
       let usersChanged = false;
-      const nextSettingsMap: Record<string, InstituteSettings> = {};
-      let settingsChanged = false;
 
-      institutions.forEach((inst) => {
-        const currentSettings = settingsByInst[inst.id] || DEFAULT_SETTINGS;
-        let updatedInstSettings = { ...currentSettings, institutionId: inst.id };
-        let instSettingsDirty = false;
+      const inst = activeInstitution;
+      const currentSettings = settingsByInst[inst.id] || DEFAULT_SETTINGS;
+      let updatedInstSettings = { ...currentSettings, institutionId: inst.id };
+      let instSettingsDirty = false;
 
-        if (currentSettings.lastFeeNotificationMonth !== currentMonth) {
-          const students = updatedUsers.filter(
-            (u) => belongsToInst(u, inst.id) && u.role === 'student' && u.status === 'active'
-          );
-          students.forEach((student) => {
-            newNotifications.push({
-              id: `fee-notif-${inst.id}-${Date.now()}-${student.id}`,
-              institutionId: inst.id,
-              userId: student.id,
-              recipientPhone: student.parentPhone || student.phone || 'N/A',
-              message: `${inst.shortCode}: Monthly fee for ${now.toLocaleString('default', {
-                month: 'long',
-              })} is now due. Please clear all dues to ensure smooth academic progress.`,
-              timestamp: now.toISOString(),
-              status: 'sent',
-            });
+      if (currentSettings.lastFeeNotificationMonth !== currentMonth) {
+        const students = updatedUsers.filter((u) => u.role === 'student' && u.status === 'active');
+        students.forEach((student) => {
+          newNotifications.push({
+            id: `fee-notif-${inst.id}-${Date.now()}-${student.id}`,
+            institutionId: inst.id,
+            userId: student.id,
+            recipientPhone: student.parentPhone || student.phone || 'N/A',
+            message: `${inst.shortCode}: Monthly fee for ${now.toLocaleString('default', {
+              month: 'long',
+            })} is now due. Please clear all dues to ensure smooth academic progress.`,
+            timestamp: now.toISOString(),
+            status: 'sent',
           });
-          updatedInstSettings = {
-            ...updatedInstSettings,
-            lastFeeNotificationMonth: currentMonth,
-          };
-          instSettingsDirty = true;
-        }
+        });
+        updatedInstSettings = {
+          ...updatedInstSettings,
+          lastFeeNotificationMonth: currentMonth,
+        };
+        instSettingsDirty = true;
+      }
 
-        if (currentSettings.lastCertCheckDate !== today) {
-          const students = updatedUsers.filter(
-            (u) =>
-              belongsToInst(u, inst.id) &&
-              u.role === 'student' &&
-              u.status === 'active' &&
-              u.courseEndDate &&
-              !u.isCertRequested
-          );
-          students.forEach((student) => {
-            const courseEnded = new Date(student.courseEndDate!) <= now;
-            if (courseEnded) {
-              const studentFees = fees.filter(
-                (f) => belongsToInst(f, inst.id) && f.studentId === student.id
-              );
-              const allFeesCleared =
-                studentFees.length > 0 && studentFees.every((f) => f.status === 'paid');
+      if (currentSettings.lastCertCheckDate !== today) {
+        const students = updatedUsers.filter(
+          (u) =>
+            u.role === 'student' &&
+            u.status === 'active' &&
+            u.courseEndDate &&
+            !u.isCertRequested
+        );
+        students.forEach((student) => {
+          const courseEnded = new Date(student.courseEndDate!) <= now;
+          if (courseEnded) {
+            const studentFees = tenantFees.filter((f) => f.studentId === student.id);
+            const allFeesCleared =
+              studentFees.length > 0 && studentFees.every((f) => f.status === 'paid');
 
-              if (allFeesCleared) {
-                newMessages.push({
-                  id: `cert-req-${inst.id}-${Date.now()}-${student.id}`,
-                  institutionId: inst.id,
-                  senderId: 'system',
-                  receiverRole: 'admin',
-                  content: `🎓 CERTIFICATE APPROVAL: Student ${student.name} (${student.rollNo}) has completed their program and cleared all fees. Shall I approve their certificate?`,
-                  timestamp: now.toISOString(),
-                  type: 'cert_approval',
-                  metadata: { studentId: student.id, studentName: student.name },
-                });
+            if (allFeesCleared) {
+              newMessages.push({
+                id: `cert-req-${inst.id}-${Date.now()}-${student.id}`,
+                institutionId: inst.id,
+                senderId: 'system',
+                receiverRole: 'admin',
+                content: `🎓 CERTIFICATE APPROVAL: Student ${student.name} (${student.rollNo}) has completed their program and cleared all fees. Shall I approve their certificate?`,
+                timestamp: now.toISOString(),
+                type: 'cert_approval',
+                metadata: { studentId: student.id, studentName: student.name },
+              });
 
-                const userIdx = updatedUsers.findIndex((u) => u.id === student.id);
-                if (userIdx !== -1) {
-                  updatedUsers[userIdx] = { ...updatedUsers[userIdx], isCertRequested: true };
-                  usersChanged = true;
-                }
-              }
-            }
-          });
-          updatedInstSettings = { ...updatedInstSettings, lastCertCheckDate: today };
-          instSettingsDirty = true;
-        }
-
-        if (currentSettings.lastSemesterCheckDate !== today) {
-          const students = updatedUsers.filter(
-            (u) =>
-              belongsToInst(u, inst.id) &&
-              u.role === 'student' &&
-              u.status === 'active' &&
-              u.courseStartDate
-          );
-          students.forEach((student) => {
-            const startDate = new Date(student.courseStartDate!);
-            const diffTime = Math.abs(now.getTime() - startDate.getTime());
-            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-            const monthsPassed = diffDays / 30.44;
-            const calculatedSemesterNum = Math.floor(monthsPassed / 6) + 1;
-            const semesterSuffix = (n: number) => {
-              if (n === 1) return '1st';
-              if (n === 2) return '2nd';
-              if (n === 3) return '3rd';
-              return `${n}th`;
-            };
-            const newSemester = semesterSuffix(calculatedSemesterNum);
-
-            if (student.semester !== newSemester) {
               const userIdx = updatedUsers.findIndex((u) => u.id === student.id);
               if (userIdx !== -1) {
-                updatedUsers[userIdx] = { ...updatedUsers[userIdx], semester: newSemester };
+                updatedUsers[userIdx] = { ...updatedUsers[userIdx], isCertRequested: true };
                 usersChanged = true;
-
-                newNotifications.push({
-                  id: `sem-update-${inst.id}-${Date.now()}-${student.id}`,
-                  institutionId: inst.id,
-                  userId: student.id,
-                  recipientPhone: student.parentPhone || student.phone || 'N/A',
-                  message: `${inst.shortCode}: Congratulations! Student ${student.name} has been promoted to ${newSemester} semester.`,
-                  timestamp: now.toISOString(),
-                  status: 'sent',
-                });
               }
             }
+          }
+        });
+        updatedInstSettings = { ...updatedInstSettings, lastCertCheckDate: today };
+        instSettingsDirty = true;
+      }
 
-            const daysIntoSemester = diffDays % 183;
-            if (daysIntoSemester >= 178 && daysIntoSemester <= 182) {
-              const studentFees = fees.filter(
-                (f) =>
-                  belongsToInst(f, inst.id) &&
-                  f.studentId === student.id &&
-                  f.status === 'pending'
-              );
-              if (studentFees.length > 0) {
-                newNotifications.push({
-                  id: `fee-warning-${inst.id}-${Date.now()}-${student.id}`,
-                  institutionId: inst.id,
-                  userId: student.id,
-                  recipientPhone: student.parentPhone || student.phone || 'N/A',
-                  message: `${inst.shortCode} URGENT: Student ${student.name} has pending fees. Please clear all dues within 5 days to avoid issues with semester promotion.`,
-                  timestamp: now.toISOString(),
-                  status: 'sent',
-                });
-              }
+      if (currentSettings.lastSemesterCheckDate !== today) {
+        const students = updatedUsers.filter(
+          (u) => u.role === 'student' && u.status === 'active' && u.courseStartDate
+        );
+        students.forEach((student) => {
+          const startDate = new Date(student.courseStartDate!);
+          const diffTime = Math.abs(now.getTime() - startDate.getTime());
+          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+          const monthsPassed = diffDays / 30.44;
+          const calculatedSemesterNum = Math.floor(monthsPassed / 6) + 1;
+          const semesterSuffix = (n: number) => {
+            if (n === 1) return '1st';
+            if (n === 2) return '2nd';
+            if (n === 3) return '3rd';
+            return `${n}th`;
+          };
+          const newSemester = semesterSuffix(calculatedSemesterNum);
+
+          if (student.semester !== newSemester) {
+            const userIdx = updatedUsers.findIndex((u) => u.id === student.id);
+            if (userIdx !== -1) {
+              updatedUsers[userIdx] = { ...updatedUsers[userIdx], semester: newSemester };
+              usersChanged = true;
+
+              newNotifications.push({
+                id: `sem-update-${inst.id}-${Date.now()}-${student.id}`,
+                institutionId: inst.id,
+                userId: student.id,
+                recipientPhone: student.parentPhone || student.phone || 'N/A',
+                message: `${inst.shortCode}: Congratulations! Student ${student.name} has been promoted to ${newSemester} semester.`,
+                timestamp: now.toISOString(),
+                status: 'sent',
+              });
             }
-          });
-          updatedInstSettings = { ...updatedInstSettings, lastSemesterCheckDate: today };
-          instSettingsDirty = true;
-        }
+          }
 
-        if (instSettingsDirty) {
-          nextSettingsMap[inst.id] = updatedInstSettings;
-          settingsChanged = true;
-        }
-      });
+          const daysIntoSemester = diffDays % 183;
+          if (daysIntoSemester >= 178 && daysIntoSemester <= 182) {
+            const studentFees = tenantFees.filter(
+              (f) => f.studentId === student.id && f.status === 'pending'
+            );
+            if (studentFees.length > 0) {
+              newNotifications.push({
+                id: `fee-warning-${inst.id}-${Date.now()}-${student.id}`,
+                institutionId: inst.id,
+                userId: student.id,
+                recipientPhone: student.parentPhone || student.phone || 'N/A',
+                message: `${inst.shortCode} URGENT: Student ${student.name} has pending fees. Please clear all dues within 5 days to avoid issues with semester promotion.`,
+                timestamp: now.toISOString(),
+                status: 'sent',
+              });
+            }
+          }
+        });
+        updatedInstSettings = { ...updatedInstSettings, lastSemesterCheckDate: today };
+        instSettingsDirty = true;
+      }
 
       if (newNotifications.length > 0) {
         setNotifications((prev) => [...prev, ...newNotifications]);
+        void persistNotificationsAppend(newNotifications);
       }
       if (newMessages.length > 0) {
-        setMessages((prev) => [...prev, ...newMessages]);
+        const nextMsgs = [...tenantMessages, ...newMessages];
+        setMessages((prev) => mergeScoped(prev, inst.id, nextMsgs));
+        void persistCollection('messages', nextMsgs);
       }
       if (usersChanged) {
-        setUsers(updatedUsers);
+        setUsers((prev) => mergeScoped(prev, inst.id, updatedUsers));
+        void persistCollection('users', updatedUsers);
       }
-      if (settingsChanged) {
-        setSettingsByInst((prev) => ({ ...prev, ...nextSettingsMap }));
+      if (instSettingsDirty) {
+        setSettingsByInst((prev) => ({ ...prev, [inst.id]: updatedInstSettings }));
+        void persistSettings(updatedInstSettings);
       }
     };
 
     const timer = setInterval(runAutomatedChecks, 3600000);
     runAutomatedChecks();
     return () => clearInterval(timer);
-  }, [institutions, users, fees, settingsByInst]);
+  }, [
+    currentUser,
+    activeInstitution,
+    tenantUsers,
+    tenantFees,
+    tenantMessages,
+    settingsByInst,
+    persistNotificationsAppend,
+    persistCollection,
+    persistSettings,
+  ]);
 
   // --- PORTAL AUTH & TENANT PROVISIONING ---
-  const logAuthEvent = (user: User, action: 'login' | 'signup') => {
-    const instId = user.institutionId || activeInstId;
-    const entry: AuthLog = {
-      id: Date.now().toString(),
-      institutionId: instId,
-      userId: user.id,
-      userName: user.name,
-      action,
-      timestamp: new Date().toISOString(),
-      ip: '127.0.0.1',
-      role: user.role,
-    };
-    setAuthLogs((prev) => [entry, ...prev]);
-  };
-
-  const appendPlatformAudit = (actor: string, action: string, target: string) => {
-    setPlatformAuditLogs((prev) => [
-      {
-        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        actor,
-        action,
-        target,
-        timestamp: new Date().toISOString(),
-      },
+  const appendPlatformAudit = useCallback((actor: string, action: string, target: string) => {
+    setPlatformOverview((prev) => ({
       ...prev,
-    ]);
-  };
-
-  const handleAuthenticateUser = (user: User, targetDashboard: string) => {
-    const normalizedUser = { ...user, institutionId: user.institutionId || 'orasoft' };
-    logAuthEvent(normalizedUser, 'login');
-    setCurrentUser(normalizedUser);
-    navigate(targetDashboard);
-  };
-
-  const handleSubmitInstitutionRequest = (req: InstitutionRequest) => {
-    setInstitutionRequests((prev) => [req, ...prev]);
-    appendPlatformAudit(
-      req.adminEmail,
-      'Submitted Institution Verification Request',
-      `${req.institutionName} (${req.shortCode})`
-    );
-  };
-
-  const handleApproveInstitutionRequest = (req: InstitutionRequest) => {
-    const slug = `${req.shortCode.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()
-      .toString()
-      .slice(-4)}`;
-    const campusLabels = ['Main Flagship', 'North Annex', 'Technology Wing', 'City Campus'];
-    const campuses = Array.from({ length: Math.min(Math.max(req.campusCount, 1), 6) }, (_, i) => ({
-      id: `${slug}-campus-${i + 1}`,
-      name: `Campus ${String.fromCharCode(65 + i)} · ${campusLabels[i] || `Branch ${i + 1}`}`,
-      city: req.city,
+      auditLogs: [
+        {
+          id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          actor,
+          action,
+          target,
+          timestamp: new Date().toISOString(),
+        },
+        ...prev.auditLogs,
+      ],
     }));
+  }, []);
 
-    const newInst: Institution = {
-      id: slug,
-      name: req.institutionName,
-      shortCode: req.shortCode,
-      type: req.type,
-      city: req.city,
-      officialDomain: req.officialDomain,
-      status: 'active',
-      campuses,
-    };
+  const handleAuthenticateUser = useCallback(
+    async (user: User, targetDashboard: string, token?: string | null) => {
+      const normalizedUser = { ...user, institutionId: user.institutionId || 'orasoft' };
+      setTenantAuthToken(token || null);
+      setCurrentUser(normalizedUser);
+      await loadTenantState(normalizedUser.institutionId);
+      navigate(targetDashboard);
+    },
+    [loadTenantState, navigate]
+  );
 
-    const universityAdmin: User = {
-      id: `admin-${Date.now()}`,
-      institutionId: slug,
-      campusId: campuses[0].id,
-      name: req.adminName,
-      email: req.adminEmail,
-      rollNo: req.proposedUsername,
-      password: req.proposedPassword,
-      role: 'admin',
-      profileComplete: true,
-      status: 'active',
-    };
-
-    setInstitutions((prev) => [...prev, newInst]);
-    setCourses((prev) => [
-      ...prev,
-      {
-        id: `${req.shortCode}-GEN`,
-        institutionId: slug,
-        title: `${req.shortCode} Core Academic Track`,
-        code: `${req.shortCode}-101`,
+  const handleSubmitInstitutionRequest = async (req: InstitutionRequest) => {
+    const res = await fetch('/api/public/institution-requests', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'EduOS-Platform',
       },
-    ]);
-    setUsers((prev) => [...prev, universityAdmin]);
-    setSettingsByInst((prev) => ({
-      ...prev,
-      [slug]: { ...DEFAULT_SETTINGS, institutionId: slug },
-    }));
-    setInstitutionRequests((prev) =>
-      prev.map((item) =>
-        item.id === req.id
-          ? { ...item, status: 'approved', reviewedAt: new Date().toISOString() }
-          : item
-      )
-    );
-    appendPlatformAudit(
-      currentUser?.name || 'Platform Super Admin',
-      'Verified & Provisioned Institution Tenant',
-      `${req.institutionName} (${slug})`
-    );
+      credentials: 'include',
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      console.warn('Institution request submission issue:', err.error || res.statusText);
+    }
   };
 
-  const handleRejectInstitutionRequest = (reqId: string, reason: string) => {
-    const targetReq = institutionRequests.find((r) => r.id === reqId);
-    setInstitutionRequests((prev) =>
-      prev.map((item) =>
-        item.id === reqId
-          ? {
-              ...item,
-              status: 'rejected',
-              rejectionReason: reason,
-              reviewedAt: new Date().toISOString(),
-            }
-          : item
-      )
-    );
-    appendPlatformAudit(
-      currentUser?.name || 'Platform Super Admin',
-      'Rejected Institution Request',
-      targetReq ? `${targetReq.institutionName} (${reason})` : reqId
-    );
+  const handleApproveInstitutionRequest = async (req: InstitutionRequest) => {
+    const res = await fetch(`/api/platform/requests/${encodeURIComponent(req.id)}/approve`, {
+      method: 'POST',
+      headers: buildPlatformHeaders(),
+      credentials: 'include',
+    });
+    if (res.ok) {
+      await Promise.all([loadPlatformOverview(), loadPublicBootstrap()]);
+    }
   };
 
-  const handleToggleInstitutionStatus = (instId: string) => {
-    const target = institutions.find((i) => i.id === instId);
-    const nextStatus = target?.status === 'suspended' ? 'active' : 'suspended';
-    setInstitutions((prev) =>
-      prev.map((inst) => (inst.id === instId ? { ...inst, status: nextStatus } : inst))
-    );
-    appendPlatformAudit(
-      currentUser?.name || 'Platform Super Admin',
-      nextStatus === 'suspended' ? 'Suspended Tenant' : 'Reactivated Tenant',
-      target ? `${target.name} (${instId})` : instId
-    );
+  const handleRejectInstitutionRequest = async (reqId: string, reason: string) => {
+    const res = await fetch(`/api/platform/requests/${encodeURIComponent(reqId)}/reject`, {
+      method: 'POST',
+      headers: buildPlatformHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({ reason }),
+    });
+    if (res.ok) {
+      await loadPlatformOverview();
+    }
   };
 
-  const handleSubmitInquiry = (inquiry: SalesInquiry) => {
-    setSalesInquiries((prev) => [inquiry, ...prev]);
-    appendPlatformAudit(
-      inquiry.workEmail,
-      inquiry.kind === 'demo' ? 'Submitted Demo Booking' : 'Submitted Sales Inquiry',
-      inquiry.institutionName
+  const handleToggleInstitutionStatus = async (instId: string) => {
+    const res = await fetch(
+      `/api/platform/institutions/${encodeURIComponent(instId)}/toggle-status`,
+      {
+        method: 'POST',
+        headers: buildPlatformHeaders(),
+        credentials: 'include',
+      }
     );
+    if (res.ok) {
+      await Promise.all([loadPlatformOverview(), loadPublicBootstrap()]);
+    }
   };
 
-  const handleUpdateInquiryStatus = (id: string, status: SalesInquiry['status']) => {
-    setSalesInquiries((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status } : item))
+  const handleUpdateInstitutionSubscription = async (
+    instId: string,
+    subscription: InstitutionSubscription
+  ) => {
+    const res = await fetch(
+      `/api/platform/institutions/${encodeURIComponent(instId)}/subscription`,
+      {
+        method: 'PUT',
+        headers: buildPlatformHeaders(),
+        credentials: 'include',
+        body: JSON.stringify(subscription),
+      }
     );
-    appendPlatformAudit(
-      currentUser?.name || 'Platform Super Admin',
-      `Updated Inquiry Status -> ${status}`,
-      id
-    );
+    if (res.ok) {
+      await Promise.all([loadPlatformOverview(), loadPublicBootstrap()]);
+    }
   };
 
-  const handlePortalLogout = (gatewayPath: string) => {
-    setCurrentUser(null);
-    setActiveTool(null);
-    navigate(gatewayPath);
+  const handlePlatformAdminLogout = async () => {
+    try {
+      await fetch('/api/platform-admin/auth/logout', {
+        method: 'POST',
+        headers: buildPlatformHeaders(),
+        credentials: 'include',
+      });
+    } catch {
+      // Clear local session regardless of network failure
+    } finally {
+      setPlatformAdminSession(null);
+      navigate('/platform-admin');
+    }
+  };
+
+  const handleSubmitInquiry = async (inquiry: SalesInquiry) => {
+    await fetch('/api/public/sales-inquiries', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'EduOS-Platform',
+      },
+      credentials: 'include',
+      body: JSON.stringify(inquiry),
+    }).catch(() => {});
+  };
+
+  const handleUpdateInquiryStatus = async (id: string, status: SalesInquiry['status']) => {
+    const res = await fetch(`/api/platform/inquiries/${encodeURIComponent(id)}/status`, {
+      method: 'PUT',
+      headers: buildPlatformHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      await loadPlatformOverview();
+    }
+  };
+
+  const handlePortalLogout = async (gatewayPath: string) => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Always clear local state
+    } finally {
+      setTenantAuthToken(null);
+      setCurrentUser(null);
+      setActiveTool(null);
+      clearTenantState();
+      navigate(gatewayPath);
+    }
   };
 
   // --- BIOMETRIC ACTIONS ---
@@ -1124,24 +1161,37 @@ const App: React.FC = () => {
       }
     }
 
-    const updatedMe: User = {
-      ...currentUser,
+    const profilePayload = {
       ...data,
-      institutionId: activeInstId,
       faceToken,
       faceDescriptor,
-      profileComplete: true,
     };
 
-    setUsers((prev) => {
-      const exists = prev.some((u) => u.id === currentUser.id);
-      return exists
-        ? prev.map((u) => (u.id === currentUser.id ? updatedMe : u))
-        : [...prev, updatedMe];
-    });
-    setCurrentUser(updatedMe);
-    setIsRegistering(false);
-    setActiveTool(null);
+    try {
+      const res = await apiFetch('/api/tenant/profile', {
+        method: 'PUT',
+        body: JSON.stringify(profilePayload),
+      });
+      const resData = await res.json().catch(() => null);
+      const updatedMe: User = resData?.user || {
+        ...currentUser,
+        ...profilePayload,
+        institutionId: activeInstId,
+        profileComplete: true,
+      };
+      setUsers((prev) => {
+        const exists = prev.some((u) => u.id === currentUser.id);
+        return exists
+          ? prev.map((u) => (u.id === currentUser.id ? updatedMe : u))
+          : [...prev, updatedMe];
+      });
+      setCurrentUser(updatedMe);
+    } catch (err) {
+      console.warn('Profile save failed:', err);
+    } finally {
+      setIsRegistering(false);
+      setActiveTool(null);
+    }
   };
 
   const handleGroupAttendance = (records: AttendanceRecord[]) => {
@@ -1151,6 +1201,7 @@ const App: React.FC = () => {
       campusId: currentUser?.campusId,
     }));
     setAttendance((prev) => [...prev, ...taggedRecords]);
+    void persistAttendanceAppend(taggedRecords);
     setAttendanceSuccessName(`Group (${records.length} Students)`);
     setTimeout(() => setAttendanceSuccessName(null), 3000);
   };
@@ -1171,25 +1222,24 @@ const App: React.FC = () => {
         setActiveTool(null);
         return;
       }
-      setAttendance((prev) => [
-        ...prev,
-        {
-          id: `g-${Date.now()}`,
-          institutionId: activeInstId,
-          campusId: currentUser.campusId,
-          userId: currentUser.id,
-          date: today,
-          type: 'gate',
-          entryTime: nowIso,
-          gateName: payload.gateName || payload.locationName,
-          locationName: payload.locationName,
-          checkpointType: 'gate_entry',
-          capturedImage: payload.capturedImage,
-          verificationConfidence: payload.verificationConfidence,
-          verificationMethod: 'facial_recognition',
-          status: 'present',
-        },
-      ]);
+      const gateRec: AttendanceRecord = {
+        id: `g-${Date.now()}`,
+        institutionId: activeInstId,
+        campusId: currentUser.campusId,
+        userId: currentUser.id,
+        date: today,
+        type: 'gate',
+        entryTime: nowIso,
+        gateName: payload.gateName || payload.locationName,
+        locationName: payload.locationName,
+        checkpointType: 'gate_entry',
+        capturedImage: payload.capturedImage,
+        verificationConfidence: payload.verificationConfidence,
+        verificationMethod: 'facial_recognition',
+        status: 'present',
+      };
+      setAttendance((prev) => [...prev, gateRec]);
+      void persistAttendanceAppend([gateRec]);
       await handleDispatchAlertForInst(
         activeInstitution,
         activeSettings,
@@ -1227,26 +1277,25 @@ const App: React.FC = () => {
         dayAnalysis.scheduledSubjects.length > 0 &&
         (nowMins < lastEndMins || dayAnalysis.missedSubjects.length > 0);
 
-      setAttendance((prev) => [
-        ...prev,
-        {
-          id: `ge-${Date.now()}`,
-          institutionId: activeInstId,
-          campusId: currentUser.campusId,
-          userId: currentUser.id,
-          date: today,
-          type: 'gate_exit',
-          exitTime: nowIso,
-          exitGate: payload.gateName || payload.locationName,
-          exitVerification: 'Facial Recognition Exit Gate',
-          locationName: `${payload.locationName} (Exit)`,
-          checkpointType: 'gate_exit',
-          capturedImage: payload.capturedImage,
-          verificationConfidence: payload.verificationConfidence,
-          verificationMethod: 'facial_recognition',
-          status: isEarlyExit ? 'left-early' : 'present',
-        },
-      ]);
+      const exitRec: AttendanceRecord = {
+        id: `ge-${Date.now()}`,
+        institutionId: activeInstId,
+        campusId: currentUser.campusId,
+        userId: currentUser.id,
+        date: today,
+        type: 'gate_exit',
+        exitTime: nowIso,
+        exitGate: payload.gateName || payload.locationName,
+        exitVerification: 'Facial Recognition Exit Gate',
+        locationName: `${payload.locationName} (Exit)`,
+        checkpointType: 'gate_exit',
+        capturedImage: payload.capturedImage,
+        verificationConfidence: payload.verificationConfidence,
+        verificationMethod: 'facial_recognition',
+        status: isEarlyExit ? 'left-early' : 'present',
+      };
+      setAttendance((prev) => [...prev, exitRec]);
+      void persistAttendanceAppend([exitRec]);
 
       if (isEarlyExit) {
         const tpl =
@@ -1301,36 +1350,35 @@ const App: React.FC = () => {
         a.status === 'in-class'
     );
     if (activeClass) {
-      setAttendance((prev) =>
-        prev.map((a) =>
-          a.id === activeClass.id
-            ? { ...a, checkOutTime: nowIso, durationMinutes: 60, status: 'present' }
-            : a
-        )
+      const nextScoped = tenantAttendance.map((a) =>
+        a.id === activeClass.id
+          ? { ...a, checkOutTime: nowIso, durationMinutes: 60, status: 'present' as const }
+          : a
       );
+      setAttendance((prev) => mergeScoped(prev, activeInstId, nextScoped));
+      void persistCollection('attendance', nextScoped);
       alert('Class Checked-Out. 📚');
     } else {
-      setAttendance((prev) => [
-        ...prev,
-        {
-          id: `c-${Date.now()}`,
-          institutionId: activeInstId,
-          campusId: currentUser.campusId,
-          userId: currentUser.id,
-          date: today,
-          type: 'class',
-          courseId: currentUser.course,
-          subjectId: payload.subjectId,
-          classroom: payload.locationName,
-          locationName: payload.locationName,
-          checkpointType: payload.checkpointType,
-          checkInTime: nowIso,
-          capturedImage: payload.capturedImage,
-          verificationConfidence: payload.verificationConfidence,
-          verificationMethod: 'facial_recognition',
-          status: 'in-class',
-        },
-      ]);
+      const classRec: AttendanceRecord = {
+        id: `c-${Date.now()}`,
+        institutionId: activeInstId,
+        campusId: currentUser.campusId,
+        userId: currentUser.id,
+        date: today,
+        type: 'class',
+        courseId: currentUser.course,
+        subjectId: payload.subjectId,
+        classroom: payload.locationName,
+        locationName: payload.locationName,
+        checkpointType: payload.checkpointType,
+        checkInTime: nowIso,
+        capturedImage: payload.capturedImage,
+        verificationConfidence: payload.verificationConfidence,
+        verificationMethod: 'facial_recognition',
+        status: 'in-class',
+      };
+      setAttendance((prev) => [...prev, classRec]);
+      void persistAttendanceAppend([classRec]);
       setAttendanceSuccessName(`${currentUser.name} · ${payload.locationName}`);
       setTimeout(() => setAttendanceSuccessName(null), 4000);
     }
@@ -1344,6 +1392,7 @@ const App: React.FC = () => {
       campusId: currentUser?.campusId,
     };
     setAttendance((prev) => [...prev, taggedRecord]);
+    void persistAttendanceAppend([taggedRecord]);
 
     const targetStudent = tenantUsers.find((u) => u.id === record.userId);
     if (targetStudent) {
@@ -1392,39 +1441,37 @@ const App: React.FC = () => {
       ) {
         return alert('Already marked entry.');
       }
-      setAttendance((prev) => [
-        ...prev,
-        {
-          id: `g-${Date.now()}`,
-          institutionId: activeInstId,
-          campusId: currentUser.campusId,
-          userId: currentUser.id,
-          date: today,
-          type: 'gate',
-          entryTime: now.toISOString(),
-          gateName: 'Main Entrance Gate',
-          locationName: 'Main Entrance Gate',
-          checkpointType: 'gate_entry',
-          verificationConfidence: 97,
-          verificationMethod: 'facial_recognition',
-          status: 'present',
-        },
-      ]);
-      setNotifications((prev) => [
-        ...prev,
-        {
-          id: Date.now().toString(),
-          institutionId: activeInstId,
-          userId: currentUser.id,
-          studentName: currentUser.name,
-          recipientPhone: currentUser.parentPhone || currentUser.phone || 'N/A',
-          channel: 'in_app',
-          alertType: 'gate_entry',
-          message: `${activeInstitution?.shortCode || 'ORASOFT'}: Your child ${currentUser.name} entered campus at ${now.toLocaleTimeString()}.`,
-          timestamp: now.toISOString(),
-          status: 'sent',
-        },
-      ]);
+      const gateRec: AttendanceRecord = {
+        id: `g-${Date.now()}`,
+        institutionId: activeInstId,
+        campusId: currentUser.campusId,
+        userId: currentUser.id,
+        date: today,
+        type: 'gate',
+        entryTime: now.toISOString(),
+        gateName: 'Main Entrance Gate',
+        locationName: 'Main Entrance Gate',
+        checkpointType: 'gate_entry',
+        verificationConfidence: 97,
+        verificationMethod: 'facial_recognition',
+        status: 'present',
+      };
+      const gateNotif: AutomatedNotification = {
+        id: Date.now().toString(),
+        institutionId: activeInstId,
+        userId: currentUser.id,
+        studentName: currentUser.name,
+        recipientPhone: currentUser.parentPhone || currentUser.phone || 'N/A',
+        channel: 'in_app',
+        alertType: 'gate_entry',
+        message: `${activeInstitution?.shortCode || 'ORASOFT'}: Your child ${currentUser.name} entered campus at ${now.toLocaleTimeString()}.`,
+        timestamp: now.toISOString(),
+        status: 'sent',
+      };
+      setAttendance((prev) => [...prev, gateRec]);
+      setNotifications((prev) => [...prev, gateNotif]);
+      void persistAttendanceAppend([gateRec]);
+      void persistNotificationsAppend([gateNotif]);
       setAttendanceSuccessName(currentUser.name);
       setTimeout(() => setAttendanceSuccessName(null), 4000);
       setActiveTool(null);
@@ -1444,29 +1491,28 @@ const App: React.FC = () => {
           a.status === 'in-class'
       );
       if (activeClass) {
-        setAttendance((prev) =>
-          prev.map((a) =>
-            a.id === activeClass.id
-              ? { ...a, checkOutTime: now.toISOString(), durationMinutes: 60, status: 'present' }
-              : a
-          )
+        const nextScoped = tenantAttendance.map((a) =>
+          a.id === activeClass.id
+            ? { ...a, checkOutTime: now.toISOString(), durationMinutes: 60, status: 'present' as const }
+            : a
         );
+        setAttendance((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('attendance', nextScoped);
         alert('Class Checked-Out. 📚');
       } else {
-        setAttendance((prev) => [
-          ...prev,
-          {
-            id: `c-${Date.now()}`,
-            institutionId: activeInstId,
-            campusId: currentUser.campusId,
-            userId: currentUser.id,
-            date: today,
-            type: 'class',
-            subjectId,
-            checkInTime: now.toISOString(),
-            status: 'in-class',
-          },
-        ]);
+        const classRec: AttendanceRecord = {
+          id: `c-${Date.now()}`,
+          institutionId: activeInstId,
+          campusId: currentUser.campusId,
+          userId: currentUser.id,
+          date: today,
+          type: 'class',
+          subjectId,
+          checkInTime: now.toISOString(),
+          status: 'in-class',
+        };
+        setAttendance((prev) => [...prev, classRec]);
+        void persistAttendanceAppend([classRec]);
         setAttendanceSuccessName(currentUser.name);
         setTimeout(() => setAttendanceSuccessName(null), 4000);
       }
@@ -1548,20 +1594,21 @@ const App: React.FC = () => {
   // --- EDUOS GOOGLE WORKSPACE SHARED PROPS ---
   const updateWorkspaceConfig = useCallback(
     (patch: Partial<GoogleWorkspaceTenantConfig>) => {
-      setSettingsByInst((prev) => {
-        const current = prev[activeInstId] || DEFAULT_SETTINGS;
-        const currentWs = { ...DEFAULT_WORKSPACE_CONFIG, ...(current.googleWorkspace || {}) };
-        return {
-          ...prev,
-          [activeInstId]: {
-            ...current,
-            institutionId: activeInstId,
-            googleWorkspace: { ...currentWs, ...patch },
-          },
-        };
-      });
+      const current = activeSettingsRef.current;
+      const currentWs = { ...DEFAULT_WORKSPACE_CONFIG, ...(current.googleWorkspace || {}) };
+      const updatedSettings: InstituteSettings = {
+        ...current,
+        institutionId: activeInstId,
+        googleWorkspace: { ...currentWs, ...patch },
+      };
+      activeSettingsRef.current = updatedSettings;
+      setSettingsByInst((prev) => ({
+        ...prev,
+        [activeInstId]: updatedSettings,
+      }));
+      void persistSettings(updatedSettings);
     },
-    [activeInstId]
+    [activeInstId, persistSettings]
   );
 
   const eduosProps: EduOSWorkspaceProps = useMemo(
@@ -1581,22 +1628,23 @@ const App: React.FC = () => {
           id: `wslog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           timestamp: new Date().toISOString(),
         };
-        setSettingsByInst((prev) => {
-          const current = prev[activeInstId] || DEFAULT_SETTINGS;
-          const currentWs = { ...DEFAULT_WORKSPACE_CONFIG, ...(current.googleWorkspace || {}) };
-          return {
-            ...prev,
-            [activeInstId]: {
-              ...current,
-              institutionId: activeInstId,
-              googleWorkspace: {
-                ...currentWs,
-                lastSyncedAt: entry.status === 'synced' ? entry.timestamp : currentWs.lastSyncedAt,
-                syncLogs: [entry, ...(currentWs.syncLogs || [])].slice(0, 40),
-              },
-            },
-          };
-        });
+        const current = activeSettingsRef.current;
+        const currentWs = { ...DEFAULT_WORKSPACE_CONFIG, ...(current.googleWorkspace || {}) };
+        const updatedSettings: InstituteSettings = {
+          ...current,
+          institutionId: activeInstId,
+          googleWorkspace: {
+            ...currentWs,
+            lastSyncedAt: entry.status === 'synced' ? entry.timestamp : currentWs.lastSyncedAt,
+            syncLogs: [entry, ...(currentWs.syncLogs || [])].slice(0, 40),
+          },
+        };
+        activeSettingsRef.current = updatedSettings;
+        setSettingsByInst((prev) => ({
+          ...prev,
+          [activeInstId]: updatedSettings,
+        }));
+        void persistSettings(updatedSettings);
       },
       onWorkspaceConnected: (email: string) => {
         updateWorkspaceConfig({ connectedEmail: email });
@@ -1608,18 +1656,19 @@ const App: React.FC = () => {
       },
       onNotifyHoliday: (ev: InstituteEvent) => {
         const noticeText = `📅 CALENDAR NOTICE (${ev.type.replace(/_/g, ' ').toUpperCase()}): ${ev.title} (${ev.date}${ev.endDate ? ` to ${ev.endDate}` : ''}). ${ev.blocksAttendance ? 'Campus attendance sessions are automatically paused.' : ev.description}`;
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `hol-msg-${Date.now()}`,
-            institutionId: activeInstId,
-            senderId: currentUser?.id || 'system',
-            receiverRole: 'all',
-            content: noticeText,
-            timestamp: new Date().toISOString(),
-            type: 'text',
-          },
-        ]);
+        const nextMsg: SystemMessage = {
+          id: `hol-msg-${Date.now()}`,
+          institutionId: activeInstId,
+          senderId: currentUser?.id || 'system',
+          receiverRole: 'all',
+          content: noticeText,
+          timestamp: new Date().toISOString(),
+          type: 'text',
+        };
+        const nextScopedMsgs = [...tenantMessages, nextMsg];
+        setMessages((prev) => mergeScoped(prev, activeInstId, nextScopedMsgs));
+        void persistCollection('messages', nextScopedMsgs);
+
         const nowIso = new Date().toISOString();
         const studentNotices: AutomatedNotification[] = tenantUsers
           .filter((u) => u.role === 'student' && u.status === 'active')
@@ -1638,95 +1687,113 @@ const App: React.FC = () => {
           }));
         if (studentNotices.length > 0) {
           setNotifications((prev) => [...prev, ...studentNotices]);
+          void persistNotificationsAppend(studentNotices);
         }
       },
       onCreateChatChannel: (ch: UniversityChatChannel) => {
-        setChatChannels((prev) => [...prev, { ...ch, institutionId: activeInstId }]);
+        const nextScoped = [...tenantChatChannels, { ...ch, institutionId: activeInstId }];
+        setChatChannels((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('chatChannels', nextScoped);
       },
       onSendChatMessage: (msg: UniversityChatMessage) => {
-        setChatMessages((prev) => [...prev, { ...msg, institutionId: activeInstId }]);
+        const nextScoped = [...tenantChatMessages, { ...msg, institutionId: activeInstId }];
+        setChatMessages((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('chatMessages', nextScoped);
       },
       onLinkChannelGoogleSpace: (channelId: string, spaceName: string) => {
-        setChatChannels((prev) =>
-          prev.map((ch) =>
-            ch.id === channelId && belongsToInst(ch, activeInstId)
-              ? { ...ch, googleChatSpaceName: spaceName }
-              : ch
-          )
+        const nextScoped = tenantChatChannels.map((ch) =>
+          ch.id === channelId ? { ...ch, googleChatSpaceName: spaceName } : ch
         );
+        setChatChannels((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('chatChannels', nextScoped);
       },
       onAddAcademicTask: (task: AcademicTask) => {
-        setAcademicTasks((prev) => [{ ...task, institutionId: activeInstId }, ...prev]);
+        const nextScoped = [{ ...task, institutionId: activeInstId }, ...tenantAcademicTasks];
+        setAcademicTasks((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('academicTasks', nextScoped);
       },
       onToggleTaskStatus: (
         taskId: string,
         studentId: string,
         nextStatus: 'pending' | 'in_progress' | 'completed'
       ) => {
-        setAcademicTasks((prev) =>
-          prev.map((task) =>
-            task.id === taskId && belongsToInst(task, activeInstId)
-              ? {
-                  ...task,
-                  statusByStudent: {
-                    ...(task.statusByStudent || {}),
-                    [studentId]: nextStatus,
-                  },
-                }
-              : task
-          )
+        const nextScoped = tenantAcademicTasks.map((task) =>
+          task.id === taskId
+            ? {
+                ...task,
+                statusByStudent: {
+                  ...(task.statusByStudent || {}),
+                  [studentId]: nextStatus,
+                },
+              }
+            : task
         );
+        setAcademicTasks((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('academicTasks', nextScoped);
       },
       onLinkTaskGoogle: (taskId: string, googleTaskId: string, googleTaskListId: string) => {
-        setAcademicTasks((prev) =>
-          prev.map((task) =>
-            task.id === taskId && belongsToInst(task, activeInstId)
-              ? { ...task, googleTaskId, googleTaskListId }
-              : task
-          )
+        const nextScoped = tenantAcademicTasks.map((task) =>
+          task.id === taskId ? { ...task, googleTaskId, googleTaskListId } : task
         );
+        setAcademicTasks((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('academicTasks', nextScoped);
       },
       onLinkCourseClassroom: (
         courseId: string,
         gc: { id: string; name: string; link?: string }
       ) => {
-        setCourses((prev) =>
-          prev.map((c) =>
-            c.id === courseId && belongsToInst(c, activeInstId)
-              ? {
-                  ...c,
-                  googleClassroomId: gc.id,
-                  googleClassroomName: gc.name,
-                  googleClassroomLink: gc.link,
-                }
-              : c
-          )
+        const nextScoped = tenantCourses.map((c) =>
+          c.id === courseId
+            ? {
+                ...c,
+                googleClassroomId: gc.id,
+                googleClassroomName: gc.name,
+                googleClassroomLink: gc.link,
+              }
+            : c
         );
+        setCourses((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('courses', nextScoped);
       },
       onAddClassroomAnnouncement: (ann: ClassroomAnnouncement) => {
-        setClassroomAnnouncements((prev) => [{ ...ann, institutionId: activeInstId }, ...prev]);
+        const nextScoped = [
+          { ...ann, institutionId: activeInstId },
+          ...tenantClassroomAnnouncements,
+        ];
+        setClassroomAnnouncements((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('classroomAnnouncements', nextScoped);
       },
       onAddClassroomMaterial: (mat: ClassroomMaterialItem) => {
-        setClassroomMaterials((prev) => [{ ...mat, institutionId: activeInstId }, ...prev]);
+        const nextScoped = [
+          { ...mat, institutionId: activeInstId },
+          ...tenantClassroomMaterials,
+        ];
+        setClassroomMaterials((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('classroomMaterials', nextScoped);
       },
       onAddClassroomGrade: (grade: ClassroomGradeEntry) => {
-        setClassroomGrades((prev) => [{ ...grade, institutionId: activeInstId }, ...prev]);
+        const nextScoped = [{ ...grade, institutionId: activeInstId }, ...tenantClassroomGrades];
+        setClassroomGrades((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('classroomGrades', nextScoped);
       },
       onImportClassroomTasks: (imported: AcademicTask[]) => {
-        setAcademicTasks((prev) =>
-          mergeSeedById(
-            prev,
-            imported.map((t) => ({ ...t, institutionId: activeInstId }))
-          )
+        const nextScoped = mergeSeedById(
+          tenantAcademicTasks,
+          imported.map((t) => ({ ...t, institutionId: activeInstId }))
         );
+        setAcademicTasks((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('academicTasks', nextScoped);
       },
       onCreateMeetSession: (session: LiveClass) => {
-        setLiveClasses((prev) => [
+        const nextLive = [
           { ...session, institutionId: activeInstId, campusId: currentUser?.campusId },
-          ...prev,
-        ]);
-        setMessages((prev) => [
-          ...prev,
+          ...tenantLiveClasses,
+        ];
+        setLiveClasses((prev) => mergeScoped(prev, activeInstId, nextLive));
+        void persistCollection('liveClasses', nextLive);
+
+        const nextMsgs: SystemMessage[] = [
+          ...tenantMessages,
           {
             id: `meet-msg-${Date.now()}`,
             institutionId: activeInstId,
@@ -1736,43 +1803,45 @@ const App: React.FC = () => {
             timestamp: new Date().toISOString(),
             type: 'text',
           },
-        ]);
+        ];
+        setMessages((prev) => mergeScoped(prev, activeInstId, nextMsgs));
+        void persistCollection('messages', nextMsgs);
       },
       onUpdateMeetSession: (sessionId: string, patch: Partial<LiveClass>) => {
-        setLiveClasses((prev) =>
-          prev.map((lc) =>
-            lc.id === sessionId && belongsToInst(lc, activeInstId) ? { ...lc, ...patch } : lc
-          )
+        const nextLive = tenantLiveClasses.map((lc) =>
+          lc.id === sessionId ? { ...lc, ...patch } : lc
         );
+        setLiveClasses((prev) => mergeScoped(prev, activeInstId, nextLive));
+        void persistCollection('liveClasses', nextLive);
       },
       onAddCalendarEvent: (ev: InstituteEvent) => {
-        setEvents((prev) => [{ ...ev, institutionId: activeInstId }, ...prev]);
+        const nextEvents = [{ ...ev, institutionId: activeInstId }, ...tenantEvents];
+        setEvents((prev) => mergeScoped(prev, activeInstId, nextEvents));
+        void persistCollection('events', nextEvents);
       },
       onDeleteCalendarEvent: (eventId: string) => {
-        setEvents((prev) =>
-          prev.filter((ev) => !(ev.id === eventId && belongsToInst(ev, activeInstId)))
-        );
+        const nextEvents = tenantEvents.filter((ev) => ev.id !== eventId);
+        setEvents((prev) => mergeScoped(prev, activeInstId, nextEvents));
+        void persistCollection('events', nextEvents);
       },
       onMarkEventSynced: (eventId: string, googleCalendarEventId: string) => {
-        setEvents((prev) =>
-          prev.map((ev) =>
-            ev.id === eventId && belongsToInst(ev, activeInstId)
-              ? { ...ev, googleCalendarEventId, syncedToGoogle: true }
-              : ev
-          )
+        const nextEvents = tenantEvents.map((ev) =>
+          ev.id === eventId ? { ...ev, googleCalendarEventId, syncedToGoogle: true } : ev
         );
+        setEvents((prev) => mergeScoped(prev, activeInstId, nextEvents));
+        void persistCollection('events', nextEvents);
       },
       onImportGoogleEvents: (imported: InstituteEvent[]) => {
-        setEvents((prev) =>
-          mergeSeedById(
-            prev,
-            imported.map((ev) => ({ ...ev, institutionId: activeInstId }))
-          )
+        const nextEvents = mergeSeedById(
+          tenantEvents,
+          imported.map((ev) => ({ ...ev, institutionId: activeInstId }))
         );
+        setEvents((prev) => mergeScoped(prev, activeInstId, nextEvents));
+        void persistCollection('events', nextEvents);
       },
       onBroadcastNotification: (content: string) => {
-        setMessages((prev) => [
-          ...prev,
+        const nextMsgs: SystemMessage[] = [
+          ...tenantMessages,
           {
             id: `bcast-${Date.now()}`,
             institutionId: activeInstId,
@@ -1782,7 +1851,9 @@ const App: React.FC = () => {
             timestamp: new Date().toISOString(),
             type: 'text',
           },
-        ]);
+        ];
+        setMessages((prev) => mergeScoped(prev, activeInstId, nextMsgs));
+        void persistCollection('messages', nextMsgs);
       },
       onJoinMeetAndMarkAttendance: (session: LiveClass) => {
         if (!currentUser || activeHolidayForToday) return;
@@ -1796,65 +1867,67 @@ const App: React.FC = () => {
             a.subjectId === targetSubId
         );
         if (!alreadyMarked && session.attendanceSessionEnabled !== false) {
-          setAttendance((prev) => [
-            ...prev,
-            {
-              id: `meet-att-${Date.now()}`,
-              institutionId: activeInstId,
-              campusId: currentUser.campusId,
-              userId: currentUser.id,
-              date: today,
-              type: 'class',
-              courseId: session.course || currentUser.course,
-              subjectId: targetSubId,
-              teacherId: session.teacherId,
-              teacherName: session.teacherName,
-              classroom: `Google Meet · ${session.title}`,
-              locationName: `Google Meet · ${session.title}`,
-              checkpointType: 'classroom',
-              checkInTime: new Date().toISOString(),
-              verificationMethod: 'teacher_verification',
-              verificationConfidence: 100,
-              status: 'present',
-            },
-          ]);
+          const meetRec: AttendanceRecord = {
+            id: `meet-att-${Date.now()}`,
+            institutionId: activeInstId,
+            campusId: currentUser.campusId,
+            userId: currentUser.id,
+            date: today,
+            type: 'class',
+            courseId: session.course || currentUser.course,
+            subjectId: targetSubId,
+            teacherId: session.teacherId,
+            teacherName: session.teacherName,
+            classroom: `Google Meet · ${session.title}`,
+            locationName: `Google Meet · ${session.title}`,
+            checkpointType: 'classroom',
+            checkInTime: new Date().toISOString(),
+            verificationMethod: 'teacher_verification',
+            verificationConfidence: 100,
+            status: 'present',
+          };
+          setAttendance((prev) => [...prev, meetRec]);
+          void persistAttendanceAppend([meetRec]);
           setAttendanceSuccessName(`${currentUser.name} · Online Class Attendance`);
           setTimeout(() => setAttendanceSuccessName(null), 3000);
         }
       },
       onAddCampus: (campus: Campus) => {
+        if (!activeInstitution) return;
+        const nextCampuses = [...activeInstitution.campuses, campus];
         setInstitutions((prev) =>
           prev.map((inst) =>
-            inst.id === activeInstId
-              ? { ...inst, campuses: [...inst.campuses, campus] }
-              : inst
+            inst.id === activeInstId ? { ...inst, campuses: nextCampuses } : inst
           )
         );
+        void persistInstitutionPatch({ campuses: nextCampuses });
       },
       onAddFaculty: (faculty: Faculty) => {
+        if (!activeInstitution) return;
+        const nextFaculties = [...(activeInstitution.faculties || []), faculty];
         setInstitutions((prev) =>
           prev.map((inst) =>
-            inst.id === activeInstId
-              ? { ...inst, faculties: [...(inst.faculties || []), faculty] }
-              : inst
+            inst.id === activeInstId ? { ...inst, faculties: nextFaculties } : inst
           )
         );
+        void persistInstitutionPatch({ faculties: nextFaculties });
       },
       onAddDepartment: (dept: Department) => {
+        if (!activeInstitution) return;
+        const nextDepartments = [...(activeInstitution.departments || []), dept];
         setInstitutions((prev) =>
           prev.map((inst) =>
-            inst.id === activeInstId
-              ? { ...inst, departments: [...(inst.departments || []), dept] }
-              : inst
+            inst.id === activeInstId ? { ...inst, departments: nextDepartments } : inst
           )
         );
+        void persistInstitutionPatch({ departments: nextDepartments });
       },
       onUpdateCourseHierarchy: (courseId: string, patch: Partial<Course>) => {
-        setCourses((prev) =>
-          prev.map((c) =>
-            c.id === courseId && belongsToInst(c, activeInstId) ? { ...c, ...patch } : c
-          )
+        const nextScoped = tenantCourses.map((c) =>
+          c.id === courseId ? { ...c, ...patch } : c
         );
+        setCourses((prev) => mergeScoped(prev, activeInstId, nextScoped));
+        void persistCollection('courses', nextScoped);
       },
     }),
     [
@@ -1866,12 +1939,21 @@ const App: React.FC = () => {
       tenantClassroomAnnouncements,
       tenantClassroomMaterials,
       tenantClassroomGrades,
+      tenantCourses,
+      tenantLiveClasses,
+      tenantEvents,
+      tenantMessages,
       updateWorkspaceConfig,
       activeInstId,
       currentUser,
       tenantUsers,
       activeInstitution,
       tenantAttendance,
+      persistCollection,
+      persistSettings,
+      persistNotificationsAppend,
+      persistAttendanceAppend,
+      persistInstitutionPatch,
     ]
   );
 
@@ -1891,7 +1973,17 @@ const App: React.FC = () => {
     [currentUser, tenantUsers]
   );
 
+  const renderAuthLoadingGate = () => (
+    <div className="min-h-screen bg-[#F4F7FA] flex flex-col items-center justify-center p-6 gap-4 text-[#0B2239]">
+      <EduOSLogo variant="gateway" subtitle="Restoring Verified Institutional Session" />
+      <div className="w-8 h-8 rounded-full border-4 border-[#0D9488] border-t-transparent animate-spin" />
+    </div>
+  );
+
   const renderParentPortal = (activeParentRoute: ParentRoutePath) => {
+    if (!authChecked || isTenantLoading) {
+      return renderAuthLoadingGate();
+    }
     if (currentUser?.role !== 'parent' || linkedParentStudents.length === 0) {
       return <Navigate to="/parent" replace />;
     }
@@ -1918,7 +2010,7 @@ const App: React.FC = () => {
         messages={tenantMessages}
         activeRoute={activeParentRoute}
         onNavigate={(nextRoute) => navigate(nextRoute)}
-        onLogout={() => handlePortalLogout('/parent')}
+        onLogout={() => void handlePortalLogout('/parent')}
       />
     );
   };
@@ -1972,57 +2064,58 @@ const App: React.FC = () => {
           }
         />
 
+        <Route path="/super-admin" element={<Navigate to="/" replace />} />
+        <Route path="/super-admin/*" element={<Navigate to="/" replace />} />
         <Route
-          path="/super-admin"
+          path="/platform-admin"
           element={
-            <SuperAdminGateway
-              users={users}
-              onNavigate={navigate}
-              onAuthenticateSuperAdmin={(superAdminUser) => {
-                setCurrentUser(superAdminUser);
-                navigate('/super-admin/dashboard');
-              }}
-            />
-          }
-        />
-        <Route
-          path="/super-admin/dashboard"
-          element={
-            currentUser?.role !== 'super_admin' ? (
-              <Navigate to="/super-admin" replace />
+            !platformAdminSession ? (
+              <PlatformAdminGateway onAuthenticated={setPlatformAdminSession} />
             ) : (
-              <SuperAdminLayout
-                superAdmin={currentUser}
-                institutions={institutions}
-                requests={institutionRequests}
-                inquiries={salesInquiries}
-                users={users}
-                auditLogs={platformAuditLogs}
+              <PlatformAdminLayout
+                adminUsername={platformAdminSession.username}
+                authToken={platformAdminSession.token}
+                institutions={platformOverview.institutions}
+                requests={platformOverview.requests}
+                inquiries={platformOverview.inquiries}
+                users={platformOverview.users}
+                attendance={platformOverview.attendance}
+                knowledgeDocs={knowledgeDocs}
+                quizHistory={platformOverview.quizHistory}
+                auditLogs={platformOverview.auditLogs}
                 onApproveRequest={handleApproveInstitutionRequest}
                 onRejectRequest={handleRejectInstitutionRequest}
                 onToggleInstitutionStatus={handleToggleInstitutionStatus}
+                onUpdateInstitutionSubscription={handleUpdateInstitutionSubscription}
                 onUpdateInquiryStatus={handleUpdateInquiryStatus}
-                onLogout={() => handlePortalLogout('/super-admin')}
+                onAppendAudit={(action, target) =>
+                  appendPlatformAudit(platformAdminSession.username, action, target)
+                }
+                onLogout={handlePlatformAdminLogout}
               />
             )
           }
         />
+        <Route path="/platform-admin/*" element={<Navigate to="/platform-admin" replace />} />
 
         <Route
           path="/student"
           element={
             <StudentGateway
               institutions={institutions}
-              users={users}
               onNavigate={navigate}
-              onAuthenticateUser={handleAuthenticateUser}
+              onAuthenticateUser={(user, target, token) =>
+                void handleAuthenticateUser(user, target, token)
+              }
             />
           }
         />
         <Route
           path="/student/dashboard"
           element={
-            currentUser?.role !== 'student' ? (
+            !authChecked || isTenantLoading ? (
+              renderAuthLoadingGate()
+            ) : currentUser?.role !== 'student' ? (
               <Navigate to="/student" replace />
             ) : activeTool ? (
               renderPortalToolOverlay()
@@ -2035,10 +2128,13 @@ const App: React.FC = () => {
                 timetable={tenantTimetable}
                 attendance={tenantAttendance}
                 onSelfCheckInCheckpoint={(rec) => {
-                  setAttendance((prev) => [
-                    ...prev,
-                    { ...rec, institutionId: activeInstId, campusId: currentUser.campusId },
-                  ]);
+                  const tagged = {
+                    ...rec,
+                    institutionId: activeInstId,
+                    campusId: currentUser.campusId,
+                  };
+                  setAttendance((prev) => [...prev, tagged]);
+                  void persistAttendanceAppend([tagged]);
                   setAttendanceSuccessName(`${currentUser.name} · ${rec.locationName || 'Classroom'}`);
                   setTimeout(() => setAttendanceSuccessName(null), 2500);
                 }}
@@ -2046,27 +2142,39 @@ const App: React.FC = () => {
                 fees={tenantFees}
                 assignments={tenantAssignments}
                 submissions={tenantSubmissions}
-                onAddSubmission={(s) =>
-                  setSubmissions((prev) => [...prev, { ...s, institutionId: activeInstId }])
-                }
+                onAddSubmission={(s) => {
+                  const nextScoped = [...tenantSubmissions, { ...s, institutionId: activeInstId }];
+                  setSubmissions((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('submissions', nextScoped);
+                }}
                 liveClasses={tenantLiveClasses}
                 lectures={tenantLectures}
                 events={tenantEvents}
                 messages={tenantMessages}
                 automatedNotifications={tenantNotifications}
                 leaveRequests={tenantLeaveRequests}
-                onAddLeaveRequest={(lr) =>
-                  setLeaveRequests((prev) => [...prev, { ...lr, institutionId: activeInstId }])
-                }
+                onAddLeaveRequest={(lr) => {
+                  const nextScoped = [
+                    ...tenantLeaveRequests,
+                    { ...lr, institutionId: activeInstId },
+                  ];
+                  setLeaveRequests((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('leaveRequests', nextScoped);
+                }}
                 settings={activeSettings}
                 documents={tenantKnowledgeDocs}
                 quizHistory={tenantQuizHistory}
-                onSaveQuizResult={(rec) =>
-                  setQuizHistory((prev) => [{ ...rec, institutionId: activeInstId }, ...prev])
-                }
+                onSaveQuizResult={(rec) => {
+                  const nextScoped = [
+                    { ...rec, institutionId: activeInstId },
+                    ...tenantQuizHistory,
+                  ];
+                  setQuizHistory((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('quizHistory', nextScoped);
+                }}
                 onOpenAttendance={() => setActiveTool('attendance')}
                 onOpenRegister={() => setActiveTool('register')}
-                onLogout={() => handlePortalLogout('/student')}
+                onLogout={() => void handlePortalLogout('/student')}
                 eduos={eduosProps}
               />
             )
@@ -2078,16 +2186,19 @@ const App: React.FC = () => {
           element={
             <TeacherGateway
               institutions={institutions}
-              users={users}
               onNavigate={navigate}
-              onAuthenticateUser={handleAuthenticateUser}
+              onAuthenticateUser={(user, target, token) =>
+                void handleAuthenticateUser(user, target, token)
+              }
             />
           }
         />
         <Route
           path="/teacher/dashboard"
           element={
-            currentUser?.role !== 'teacher' ? (
+            !authChecked || isTenantLoading ? (
+              renderAuthLoadingGate()
+            ) : currentUser?.role !== 'teacher' ? (
               <Navigate to="/teacher" replace />
             ) : activeTool ? (
               renderPortalToolOverlay()
@@ -2101,43 +2212,48 @@ const App: React.FC = () => {
                 timetable={tenantTimetable}
                 attendance={tenantAttendance}
                 onMarkStudentAttendance={(records) => {
-                  setAttendance((prev) => [
-                    ...prev,
-                    ...records.map((r) => ({
-                      ...r,
-                      institutionId: activeInstId,
-                      campusId: currentUser.campusId,
-                    })),
-                  ]);
+                  const tagged = records.map((r) => ({
+                    ...r,
+                    institutionId: activeInstId,
+                    campusId: currentUser.campusId,
+                  }));
+                  setAttendance((prev) => [...prev, ...tagged]);
+                  void persistAttendanceAppend(tagged);
                   setAttendanceSuccessName(`${records.length} Student(s) Verified`);
                   setTimeout(() => setAttendanceSuccessName(null), 2500);
                 }}
                 assignments={tenantAssignments}
-                onAddAssignment={(a) =>
-                  setAssignments((prev) => [
-                    ...prev,
+                onAddAssignment={(a) => {
+                  const nextScoped = [
+                    ...tenantAssignments,
                     { ...a, institutionId: activeInstId, campusId: currentUser.campusId },
-                  ])
-                }
+                  ];
+                  setAssignments((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('assignments', nextScoped);
+                }}
                 submissions={tenantSubmissions}
                 liveClasses={tenantLiveClasses}
-                onAddLiveClass={(lc) =>
-                  setLiveClasses((prev) => [
-                    ...prev,
+                onAddLiveClass={(lc) => {
+                  const nextScoped = [
+                    ...tenantLiveClasses,
                     { ...lc, institutionId: activeInstId, campusId: currentUser.campusId },
-                  ])
-                }
-                onUpdateLiveClass={(lc) =>
-                  setLiveClasses((prev) =>
-                    prev.map((item) =>
-                      item.id === lc.id ? { ...lc, institutionId: activeInstId } : item
-                    )
-                  )
-                }
+                  ];
+                  setLiveClasses((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('liveClasses', nextScoped);
+                }}
+                onUpdateLiveClass={(lc) => {
+                  const nextScoped = tenantLiveClasses.map((item) =>
+                    item.id === lc.id ? { ...lc, institutionId: activeInstId } : item
+                  );
+                  setLiveClasses((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('liveClasses', nextScoped);
+                }}
                 lectures={tenantLectures}
-                onAddLecture={(l) =>
-                  setLectures((prev) => [...prev, { ...l, institutionId: activeInstId }])
-                }
+                onAddLecture={(l) => {
+                  const nextScoped = [...tenantLectures, { ...l, institutionId: activeInstId }];
+                  setLectures((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('lectures', nextScoped);
+                }}
                 payrolls={tenantPayrolls}
                 messages={tenantMessages}
                 documents={tenantKnowledgeDocs}
@@ -2147,7 +2263,7 @@ const App: React.FC = () => {
                 onOpenAttendance={() => setActiveTool('attendance')}
                 onOpenGroupScan={() => setActiveTool('group_scan')}
                 onOpenRegister={() => setActiveTool('register')}
-                onLogout={() => handlePortalLogout('/teacher')}
+                onLogout={() => void handlePortalLogout('/teacher')}
                 events={tenantEvents}
                 eduos={eduosProps}
               />
@@ -2160,16 +2276,19 @@ const App: React.FC = () => {
           element={
             <StaffGateway
               institutions={institutions}
-              users={users}
               onNavigate={navigate}
-              onAuthenticateUser={handleAuthenticateUser}
+              onAuthenticateUser={(user, target, token) =>
+                void handleAuthenticateUser(user, target, token)
+              }
             />
           }
         />
         <Route
           path="/staff/dashboard"
           element={
-            currentUser?.role !== 'staff' ? (
+            !authChecked || isTenantLoading ? (
+              renderAuthLoadingGate()
+            ) : currentUser?.role !== 'staff' ? (
               <Navigate to="/staff" replace />
             ) : activeTool ? (
               renderPortalToolOverlay()
@@ -2186,9 +2305,10 @@ const App: React.FC = () => {
                 fees={tenantFees}
                 payrolls={tenantPayrolls}
                 leaveRequests={tenantLeaveRequests}
-                onUpdateLeaveRequests={(nextScoped) =>
-                  setLeaveRequests((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
+                onUpdateLeaveRequests={(nextScoped) => {
+                  setLeaveRequests((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('leaveRequests', nextScoped);
+                }}
                 documents={tenantKnowledgeDocs}
                 automatedNotifications={tenantNotifications}
                 messages={tenantMessages}
@@ -2196,7 +2316,7 @@ const App: React.FC = () => {
                 onOpenExitScanner={() => setActiveTool('gate_exit_scanner')}
                 onOpenAttendance={() => setActiveTool('attendance')}
                 onOpenRegister={() => setActiveTool('register')}
-                onLogout={() => handlePortalLogout('/staff')}
+                onLogout={() => void handlePortalLogout('/staff')}
                 events={tenantEvents}
                 timetable={tenantTimetable}
                 liveClasses={tenantLiveClasses}
@@ -2211,11 +2331,10 @@ const App: React.FC = () => {
           element={
             <ParentGateway
               institutions={institutions}
-              users={users}
               currentUser={currentUser}
               onNavigate={navigate}
-              onAuthenticateParent={(parentSession) =>
-                handleAuthenticateUser(parentSession, '/parent/dashboard')
+              onAuthenticateParent={(parentSession, token) =>
+                void handleAuthenticateUser(parentSession, '/parent/dashboard', token)
               }
             />
           }
@@ -2234,7 +2353,9 @@ const App: React.FC = () => {
         <Route
           path="/parent/*"
           element={
-            currentUser?.role === 'parent' && linkedParentStudents.length > 0 ? (
+            !authChecked || isTenantLoading ? (
+              renderAuthLoadingGate()
+            ) : currentUser?.role === 'parent' && linkedParentStudents.length > 0 ? (
               <Navigate to="/parent/dashboard" replace />
             ) : (
               <Navigate to="/parent" replace />
@@ -2247,100 +2368,122 @@ const App: React.FC = () => {
           element={
             <AdminGateway
               institutions={institutions}
-              users={users}
               onNavigate={navigate}
-              onAuthenticateAdmin={(adminUser) => {
-                logAuthEvent(adminUser, 'login');
-                setCurrentUser(adminUser);
-                navigate('/admin/dashboard');
-              }}
+              onAuthenticateAdmin={(adminUser, token) =>
+                void handleAuthenticateUser(adminUser, '/admin/dashboard', token)
+              }
             />
           }
         />
         <Route
           path="/admin/dashboard"
           element={
-            currentUser?.role !== 'admin' ? (
+            !authChecked || isTenantLoading ? (
+              renderAuthLoadingGate()
+            ) : currentUser?.role !== 'admin' ? (
               <Navigate to="/admin" replace />
             ) : (
               <AdminLayout
                 institution={activeInstitution}
-                onUpdateInstitution={(updatedInst) =>
+                onUpdateInstitution={(updatedInst) => {
                   setInstitutions((prev) =>
                     prev.map((inst) => (inst.id === updatedInst.id ? updatedInst : inst))
-                  )
-                }
+                  );
+                  void persistInstitutionPatch({
+                    name: updatedInst.name,
+                    city: updatedInst.city,
+                    officialDomain: updatedInst.officialDomain,
+                    campuses: updatedInst.campuses,
+                    faculties: updatedInst.faculties,
+                    departments: updatedInst.departments,
+                  });
+                }}
                 users={tenantUsers}
                 attendance={tenantAttendance}
-                onUpdateAttendance={(nextScoped) =>
-                  setAttendance((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
+                onUpdateAttendance={(nextScoped) => {
+                  setAttendance((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('attendance', nextScoped);
+                }}
                 certificates={tenantCertificates}
                 payrolls={tenantPayrolls}
                 fees={tenantFees}
                 authLogs={tenantAuthLogs}
-                onUpdateUsers={(nextScoped) =>
-                  setUsers((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
-                onIssueCertificate={(c) =>
-                  setCertificates((prev) => [...prev, { ...c, institutionId: activeInstId }])
-                }
-                onUpdateCertificates={(nextScoped) =>
-                  setCertificates((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
-                onGeneratePayroll={(p) =>
-                  setPayrolls((prev) => [...prev, { ...p, institutionId: activeInstId }])
-                }
+                onUpdateUsers={(nextScoped) => {
+                  setUsers((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('users', nextScoped);
+                }}
+                onIssueCertificate={(c) => {
+                  const nextScoped = [...tenantCertificates, { ...c, institutionId: activeInstId }];
+                  setCertificates((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('certificates', nextScoped);
+                }}
+                onUpdateCertificates={(nextScoped) => {
+                  setCertificates((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('certificates', nextScoped);
+                }}
+                onGeneratePayroll={(p) => {
+                  const nextScoped = [...tenantPayrolls, { ...p, institutionId: activeInstId }];
+                  setPayrolls((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('payrolls', nextScoped);
+                }}
                 onProcessFee={(f) => {
                   const tagged = { ...f, institutionId: activeInstId };
-                  setFees((prev) =>
-                    prev.some((item) => item.id === tagged.id)
-                      ? prev.map((item) => (item.id === tagged.id ? tagged : item))
-                      : [...prev, tagged]
-                  );
+                  const nextScoped = tenantFees.some((item) => item.id === tagged.id)
+                    ? tenantFees.map((item) => (item.id === tagged.id ? tagged : item))
+                    : [...tenantFees, tagged];
+                  setFees((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('fees', nextScoped);
                 }}
-                onLogout={() => handlePortalLogout('/admin')}
+                onLogout={() => void handlePortalLogout('/admin')}
                 assignments={tenantAssignments}
-                onUpdateAssignments={(nextScoped) =>
-                  setAssignments((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
+                onUpdateAssignments={(nextScoped) => {
+                  setAssignments((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('assignments', nextScoped);
+                }}
                 liveClasses={tenantLiveClasses}
-                onUpdateLiveClasses={(nextScoped) =>
-                  setLiveClasses((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
+                onUpdateLiveClasses={(nextScoped) => {
+                  setLiveClasses((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('liveClasses', nextScoped);
+                }}
                 events={tenantEvents}
-                onUpdateEvents={(nextScoped) =>
-                  setEvents((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
+                onUpdateEvents={(nextScoped) => {
+                  setEvents((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('events', nextScoped);
+                }}
                 messages={tenantMessages}
-                onAddMessage={(m) =>
-                  setMessages((prev) => [...prev, { ...m, institutionId: activeInstId }])
-                }
+                onAddMessage={(m) => {
+                  const nextScoped = [...tenantMessages, { ...m, institutionId: activeInstId }];
+                  setMessages((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('messages', nextScoped);
+                }}
                 isCampusMode={isSimulatingCampus}
                 onToggleCampus={() => setIsSimulatingCampus(!isSimulatingCampus)}
                 courses={tenantCourses}
-                onUpdateCourses={(nextScoped) =>
-                  setCourses((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
+                onUpdateCourses={(nextScoped) => {
+                  setCourses((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('courses', nextScoped);
+                }}
                 subjects={tenantSubjects}
-                onUpdateSubjects={(nextScoped) =>
-                  setSubjects((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
+                onUpdateSubjects={(nextScoped) => {
+                  setSubjects((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('subjects', nextScoped);
+                }}
                 timetable={tenantTimetable}
-                onUpdateTimetable={(nextScoped) =>
-                  setTimetable((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
+                onUpdateTimetable={(nextScoped) => {
+                  setTimetable((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('timetable', nextScoped);
+                }}
                 leaveRequests={tenantLeaveRequests}
-                onUpdateLeaveRequests={(nextScoped) =>
-                  setLeaveRequests((prev) => mergeScoped(prev, activeInstId, nextScoped))
-                }
+                onUpdateLeaveRequests={(nextScoped) => {
+                  setLeaveRequests((prev) => mergeScoped(prev, activeInstId, nextScoped));
+                  void persistCollection('leaveRequests', nextScoped);
+                }}
                 automatedNotifications={tenantNotifications}
-                onSendAutomatedNotification={(records) =>
-                  setNotifications((prev) => [
-                    ...prev,
-                    ...records.map((r) => ({ ...r, institutionId: activeInstId })),
-                  ])
-                }
+                onSendAutomatedNotification={(records) => {
+                  const tagged = records.map((r) => ({ ...r, institutionId: activeInstId }));
+                  setNotifications((prev) => [...prev, ...tagged]);
+                  void persistNotificationsAppend(tagged);
+                }}
                 onDispatchAlert={(student, alertType, customMessage) =>
                   handleDispatchAlertForInst(
                     activeInstitution,
@@ -2351,12 +2494,14 @@ const App: React.FC = () => {
                   )
                 }
                 settings={activeSettings}
-                onUpdateSettings={(nextSettings) =>
+                onUpdateSettings={(nextSettings) => {
+                  const merged = { ...nextSettings, institutionId: activeInstId };
                   setSettingsByInst((prev) => ({
                     ...prev,
-                    [activeInstId]: { ...nextSettings, institutionId: activeInstId },
-                  }))
-                }
+                    [activeInstId]: merged,
+                  }));
+                  void persistSettings(merged);
+                }}
                 knowledgeDocuments={tenantKnowledgeDocs}
                 adminUser={currentUser}
                 eduos={eduosProps}

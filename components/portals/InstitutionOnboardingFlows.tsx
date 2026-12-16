@@ -120,7 +120,7 @@ export const RequestInstitutionAccessPage: React.FC<RequestInstitutionAccessPage
                   <span className="font-mono font-semibold text-[#0B2239]">
                     {submittedRef.officialDomain}
                   </span>{' '}
-                  have been routed to the EduOS Platform Super Admin for manual verification.
+                  have been routed to the EduOS Accreditation Review Team for manual verification.
                 </p>
               </div>
             </div>
@@ -133,7 +133,7 @@ export const RequestInstitutionAccessPage: React.FC<RequestInstitutionAccessPage
               <div>
                 <p className="text-slate-500">Current Governance State</p>
                 <p className="font-semibold text-[#0D9488] mt-1">
-                  Pending Platform Super Admin Approval
+                  Pending Accreditation Verification
                 </p>
               </div>
               <div>
@@ -169,7 +169,7 @@ export const RequestInstitutionAccessPage: React.FC<RequestInstitutionAccessPage
                     Request Institution Access
                   </h1>
                   <p className="text-sm text-slate-600 mt-1 leading-relaxed">
-                    Submit institutional accreditation details for EduOS Platform Super Admin verification. Once approved, your University Admin portal is provisioned so your registrar can issue Student, Teacher, Staff, and Parent credentials.
+                    Submit institutional accreditation details for EduOS verification. Once approved, your University Admin portal is provisioned so your registrar can issue Student, Teacher, Staff, and Parent credentials.
                   </p>
                 </div>
               </div>
@@ -355,7 +355,7 @@ export const RequestInstitutionAccessPage: React.FC<RequestInstitutionAccessPage
                     <input
                       type="password"
                       required
-                      placeholder="Activated only after Super Admin approval"
+                      placeholder="Activated only after accreditation approval"
                       value={proposedPassword}
                       onChange={(e) => setProposedPassword(e.target.value)}
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-sky-600"
@@ -379,7 +379,7 @@ export const RequestInstitutionAccessPage: React.FC<RequestInstitutionAccessPage
 
               <div className="pt-2 flex flex-wrap items-center justify-between gap-4">
                 <p className="text-xs text-slate-500">
-                  Reviewed directly by Platform Super Admin within governance SLA.
+                  Reviewed by the EduOS Accreditation Team within governance SLA.
                 </p>
                 <button
                   type="submit"

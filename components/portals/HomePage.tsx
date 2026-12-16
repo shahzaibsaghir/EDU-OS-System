@@ -1022,12 +1022,6 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
             >
               Contact Sales
             </button>
-            <button
-              onClick={() => onNavigate('/super-admin')}
-              className="font-semibold text-[#0D9488] hover:text-[#0B2239]"
-            >
-              Platform Super Admin
-            </button>
           </div>
         </div>
       </footer>
@@ -1079,23 +1073,6 @@ export const PortalSelectionPage: React.FC<PortalSelectionPageProps> = ({ onNavi
         </div>
 
         <PortalAccessGrid onNavigate={(path) => onNavigate(path)} />
-
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <p className="font-display text-base font-bold text-[#0B2239]">
-              Platform Super Admin Governance
-            </p>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Authorized EduOS platform operators review university accreditation applications and manage active institutional tenants.
-            </p>
-          </div>
-          <button
-            onClick={() => onNavigate('/super-admin')}
-            className="px-4 py-2.5 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-xl text-xs font-semibold whitespace-nowrap shrink-0"
-          >
-            Platform Super Admin Login
-          </button>
-        </div>
       </main>
     </div>
   );

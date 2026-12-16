@@ -33,6 +33,26 @@ export interface Department {
   headName?: string;
 }
 
+export type SubscriptionPlanTier =
+  | 'Starter'
+  | 'Institutional'
+  | 'Enterprise Multi-Campus'
+  | 'National Network';
+
+export type SubscriptionStatus = 'active' | 'trial' | 'past_due' | 'suspended';
+
+export interface InstitutionSubscription {
+  plan: SubscriptionPlanTier;
+  billingCycle: 'Annual' | 'Monthly' | 'Pilot';
+  status: SubscriptionStatus;
+  maxStudents: number;
+  maxCampuses: number;
+  monthlyFeeUsd: number;
+  renewalDate: string;
+  aiSuiteEnabled: boolean;
+  biometricsEnabled: boolean;
+}
+
 export interface Institution {
   id: string;
   name: string;
@@ -44,6 +64,7 @@ export interface Institution {
   campuses: Campus[];
   faculties?: Faculty[];
   departments?: Department[];
+  subscription?: InstitutionSubscription;
 }
 
 export interface InstitutionRequest {
@@ -90,6 +111,161 @@ export interface PlatformAuditEntry {
   timestamp: string;
 }
 
+export type AttendanceHubTokenScope =
+  | 'gate_entry'
+  | 'gate_exit'
+  | 'classroom_kiosk'
+  | 'all_checkpoints';
+
+export interface AttendanceHubTokenRecord {
+  id: string;
+  institutionId: string;
+  institutionName: string;
+  campusId: string;
+  campusName: string;
+  hubName: string;
+  scope: AttendanceHubTokenScope;
+  tokenPrefix: string;
+  status: 'active' | 'revoked';
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface PlatformAuthAuditEntry {
+  id: string;
+  event:
+    | 'LOGIN_SUCCESS'
+    | 'TOTP_ENROLLED'
+    | 'TOTP_RESET'
+    | 'RECOVERY_CODE_USED'
+    | 'RECOVERY_CODES_REGENERATED'
+    | 'GLOBAL_SETTINGS_UPDATED'
+    | 'LOGOUT'
+    | 'INITIAL_SETUP';
+  username: string;
+  ip: string;
+  userAgent: string;
+  timestamp: string;
+}
+
+export interface PlatformFailedAttempt {
+  id: string;
+  step: 'PIN' | 'TOTP' | 'RECOVERY' | 'LOCKOUT';
+  ip: string;
+  usernameAttempted?: string;
+  reason: string;
+  userAgent: string;
+  timestamp: string;
+}
+
+export interface PlatformRecoveryCodeInfo {
+  id: string;
+  label: string;
+  hint: string;
+  used: boolean;
+  usedAt?: string;
+}
+
+export interface PlatformGlobalSettings {
+  platformName: string;
+  supportEmail: string;
+  maintenanceMode: boolean;
+  maintenanceBanner: string;
+  allowPublicInstitutionRequests: boolean;
+  requireAccreditationVerification: boolean;
+  defaultExpectedArrivalTime: string;
+  defaultGracePeriodMinutes: number;
+  maxFailedLoginAttempts: number;
+  lockoutDurationMinutes: number;
+  enforceBiometricGateConfidence: number;
+  globalAiAssistantEnabled: boolean;
+  globalBiometricsEnabled: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface AttendanceHubDevice {
+  id: string;
+  institutionId: string;
+  campusId: string;
+  tokenId: string;
+  hubName: string;
+  deviceSerial: string;
+  locationName: string;
+  checkpointType: AttendanceHubTokenScope;
+  firmwareVersion?: string;
+  status: 'online' | 'offline' | 'revoked';
+  registeredAt: string;
+  lastSyncAt?: string;
+  lastScanAt?: string;
+  totalScansProcessed: number;
+}
+
+export type CameraType = 'main_gate' | 'exit_gate' | 'classroom' | 'faculty';
+
+export type CameraStatus = 'online' | 'offline' | 'degraded' | 'maintenance' | 'disabled';
+
+export type CameraHealthSource =
+  | 'hub_heartbeat'
+  | 'admin_action'
+  | 'watchdog_timeout'
+  | 'scan_activity';
+
+export interface CameraDevice {
+  id: string;
+  institutionId: string;
+  hubId: string;
+  cameraName: string;
+  cameraType: CameraType;
+  cameraIp: string;
+  cameraLocation: string;
+  building: string;
+  floor: string;
+  room: string;
+  status: CameraStatus;
+  lastSeenAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CameraHealthLog {
+  id: string;
+  institutionId: string;
+  hubId: string;
+  cameraId: string;
+  status: CameraStatus | 'error';
+  source: CameraHealthSource;
+  latencyMs?: number;
+  fps?: number;
+  packetLossPct?: number;
+  streamResolution?: string;
+  errorCode?: string;
+  message?: string;
+  recordedAt: string;
+}
+
+export interface CameraAssignment {
+  id: string;
+  institutionId: string;
+  cameraId: string;
+  assignmentScope: CameraType;
+  campusId?: string;
+  facultyId?: string;
+  departmentId?: string;
+  courseId?: string;
+  subjectId?: string;
+  timetableEntryId?: string;
+  checkpointLabel: string;
+  scheduleDays?: string[];
+  startTime?: string;
+  endTime?: string;
+  isActive: boolean;
+  assignedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 
 export interface User {
   id: string;
@@ -122,6 +298,8 @@ export interface User {
   facultyId?: string;
   departmentId?: string;
   linkedStudentIds?: string[];
+  hasPassword?: boolean;
+  hasParentPassword?: boolean;
 }
 
 export interface Course {
@@ -224,6 +402,8 @@ export interface AttendanceRecord {
   checkOutTime?: string;
   durationMinutes?: number;
   overtimeMinutes?: number;
+  hubId?: string;
+  cameraId?: string;
   status: 'present' | 'absent' | 'leave' | 'late' | 'in-class' | 'left-early';
 }
 

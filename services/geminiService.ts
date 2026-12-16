@@ -12,6 +12,7 @@ import {
   QuizQuestion,
   QuizGradeReport,
 } from '../types';
+import { apiFetch } from './apiClient';
 
 // --- EXISTING FUNCTIONS (Server-Side Proxied, Signatures Preserved) ---
 
@@ -118,7 +119,7 @@ export const fetchKnowledgeDocuments = async (courseId?: string, institutionId?:
   if (courseId) params.set('courseId', courseId);
   if (institutionId) params.set('institutionId', institutionId);
   const qs = params.toString() ? `?${params.toString()}` : '';
-  const res = await fetch(`/api/kb/documents${qs}`);
+  const res = await apiFetch(`/api/kb/documents${qs}`);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to load documents');
   return data.documents || [];
@@ -137,9 +138,8 @@ export const uploadKnowledgeDocument = async (payload: {
   uploadedBy: string;
   uploadedByName: string;
 }): Promise<{ document: KnowledgeDocument; chunkCount: number }> => {
-  const res = await fetch('/api/kb/upload', {
+  const res = await apiFetch('/api/kb/upload', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -148,7 +148,7 @@ export const uploadKnowledgeDocument = async (payload: {
 };
 
 export const deleteKnowledgeDocument = async (id: string): Promise<boolean> => {
-  const res = await fetch(`/api/kb/documents/${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`/api/kb/documents/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
   const data = await res.json();
@@ -174,9 +174,8 @@ export const queryStudyAssistant = async (payload: {
   history?: { role: 'user' | 'ai'; text: string }[];
   academicContext?: StudyAssistantAcademicContext;
 }): Promise<{ answer: string; sources: StudySource[] }> => {
-  const res = await fetch('/api/ai/study-assistant', {
+  const res = await apiFetch('/api/ai/study-assistant', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -195,9 +194,8 @@ export const generateExamPrepPack = async (payload: {
   examType: ExamType;
   customFocus?: string;
 }): Promise<{ prepData: ExamPrepPack; sourcesUsed: string[] }> => {
-  const res = await fetch('/api/ai/exam-prep', {
+  const res = await apiFetch('/api/ai/exam-prep', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -212,9 +210,8 @@ export const analyzePastPapers = async (payload: {
   uploadedFiles?: { fileName: string; mimeType?: string; base64Data?: string; rawText?: string }[];
   subjectTitle?: string;
 }): Promise<{ analysis: PastPaperAnalysis; papersAnalyzed: string[] }> => {
-  const res = await fetch('/api/ai/past-paper-analyze', {
+  const res = await apiFetch('/api/ai/past-paper-analyze', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -235,9 +232,8 @@ export const generateQuiz = async (payload: {
   count: number;
   topicFocus?: string;
 }): Promise<{ quiz: GeneratedQuiz; sourcesUsed: string[] }> => {
-  const res = await fetch('/api/ai/quiz-generate', {
+  const res = await apiFetch('/api/ai/quiz-generate', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -249,9 +245,8 @@ export const gradeQuiz = async (payload: {
   questions: QuizQuestion[];
   answers: Record<string, string>;
 }): Promise<QuizGradeReport> => {
-  const res = await fetch('/api/ai/quiz-grade', {
+  const res = await apiFetch('/api/ai/quiz-grade', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   const data = await res.json();

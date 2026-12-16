@@ -6,7 +6,6 @@ import {
   BookOpenCheck,
   Briefcase,
   ShieldCheck,
-  Shield,
   ArrowLeft,
   Lock,
   Eye,
@@ -14,15 +13,38 @@ import {
 
 interface GatewayLoginProps {
   institutions: Institution[];
-  users: User[];
   onNavigate: (path: string) => void;
-  onAuthenticateUser: (user: User, targetDashboard: string) => void;
+  onAuthenticateUser: (user: User, targetDashboard: string, token?: string | null) => void;
+}
+
+async function submitPortalLogin(payload: {
+  institutionId: string;
+  role: Role;
+  mode?: 'password' | 'quick';
+  identifier?: string;
+  password?: string;
+  name?: string;
+  uniqueId?: string;
+}): Promise<{ user: User; token: string | null }> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'EduOS-Platform',
+    },
+    credentials: 'include',
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.user) {
+    throw new Error(data?.error || 'Authentication failed.');
+  }
+  return { user: data.user as User, token: data.token || null };
 }
 
 /* ==================== 1. STUDENT PORTAL ENTRY (/student) ==================== */
 export const StudentGateway: React.FC<GatewayLoginProps> = ({
   institutions,
-  users,
   onNavigate,
   onAuthenticateUser,
 }) => {
@@ -33,65 +55,68 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
   const [quickName, setQuickName] = useState('');
   const [uniqueId, setUniqueId] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const selectedInst = institutions.find((i) => i.id === selectedInstId) || institutions[0];
   const isSuspended = selectedInst?.status === 'suspended';
 
-  const tenantStudents = users.filter(
-    (u) => u.role === 'student' && (u.institutionId || 'orasoft') === selectedInstId
-  );
-
-  const handlePasswordLogin = (e: React.FormEvent) => {
+  const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (isSuspended) {
       setError(`${selectedInst?.name} tenant is currently suspended by Platform Governance.`);
       return;
     }
-    const idTrim = studentId.trim().toLowerCase();
+    const idTrim = studentId.trim();
     if (!idTrim || !password) {
       setError('Enter your institution-issued Student ID and Password.');
       return;
     }
-    const found = tenantStudents.find(
-      (u) =>
-        ((u.rollNo || '').toLowerCase() === idTrim ||
-          u.email.toLowerCase() === idTrim ||
-          u.id.toLowerCase() === idTrim) &&
-        u.password === password
-    );
-    if (!found) {
-      setError(
-        `No matching student credentials found inside ${selectedInst?.name || 'selected institution'}.`
-      );
-      return;
+    setIsSubmitting(true);
+    try {
+      const { user, token } = await submitPortalLogin({
+        institutionId: selectedInst?.id || selectedInstId,
+        role: 'student',
+        mode: 'password',
+        identifier: idTrim,
+        password,
+      });
+      onAuthenticateUser(user, '/student/dashboard', token);
+    } catch (err: any) {
+      setError(err?.message || 'Student authentication failed.');
+    } finally {
+      setIsSubmitting(false);
     }
-    onAuthenticateUser({ ...found, institutionId: selectedInstId }, '/student/dashboard');
   };
 
-  const handleQuickContinue = (e: React.FormEvent) => {
+  const handleQuickContinue = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (isSuspended) {
       setError(`${selectedInst?.name} tenant is currently suspended by Platform Governance.`);
       return;
     }
-    const nameTrim = quickName.trim().toLowerCase();
-    const uidTrim = uniqueId.trim().toLowerCase();
+    const nameTrim = quickName.trim();
+    const uidTrim = uniqueId.trim();
     if (!nameTrim || !uidTrim) {
       setError('Enter both Student Name and Student Unique ID.');
       return;
     }
-    const found = tenantStudents.find(
-      (u) =>
-        u.name.trim().toLowerCase() === nameTrim &&
-        ((u.rollNo || '').toLowerCase() === uidTrim || u.id.toLowerCase() === uidTrim)
-    );
-    if (!found) {
-      setError(`No enrolled student matches that Name and ID inside ${selectedInst?.name}.`);
-      return;
+    setIsSubmitting(true);
+    try {
+      const { user, token } = await submitPortalLogin({
+        institutionId: selectedInst?.id || selectedInstId,
+        role: 'student',
+        mode: 'quick',
+        name: nameTrim,
+        uniqueId: uidTrim,
+      });
+      onAuthenticateUser(user, '/student/dashboard', token);
+    } catch (err: any) {
+      setError(err?.message || 'Student verification failed.');
+    } finally {
+      setIsSubmitting(false);
     }
-    onAuthenticateUser({ ...found, institutionId: selectedInstId }, '/student/dashboard');
   };
 
   return (
@@ -175,9 +200,10 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
               </div>
               <button
                 type="submit"
-                className="w-full py-3 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-sm font-semibold transition-colors"
+                disabled={isSubmitting}
+                className="w-full py-3 bg-[#0B2239] hover:bg-[#13406C] disabled:opacity-60 text-white rounded-xl text-sm font-semibold transition-colors"
               >
-                Access Student Portal
+                {isSubmitting ? 'Verifying Credentials...' : 'Access Student Portal'}
               </button>
             </form>
           ) : (
@@ -208,9 +234,10 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
               </div>
               <button
                 type="submit"
-                className="w-full py-3 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-xl text-sm font-semibold transition-colors"
+                disabled={isSubmitting}
+                className="w-full py-3 bg-[#0D9488] hover:bg-[#0F766E] disabled:opacity-60 text-white rounded-xl text-sm font-semibold transition-colors"
               >
-                Continue to Student Portal
+                {isSubmitting ? 'Verifying Student Record...' : 'Continue to Student Portal'}
               </button>
             </form>
           )}
@@ -246,7 +273,6 @@ export const StudentGateway: React.FC<GatewayLoginProps> = ({
 /* ==================== 2. TEACHER PORTAL ENTRY (/teacher) ==================== */
 export const TeacherGateway: React.FC<GatewayLoginProps> = ({
   institutions,
-  users,
   onNavigate,
   onAuthenticateUser,
 }) => {
@@ -254,41 +280,37 @@ export const TeacherGateway: React.FC<GatewayLoginProps> = ({
   const [teacherId, setTeacherId] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const selectedInst = institutions.find((i) => i.id === selectedInstId) || institutions[0];
   const isSuspended = selectedInst?.status === 'suspended';
 
-  const tenantTeachers = users.filter(
-    (u) => u.role === 'teacher' && (u.institutionId || 'orasoft') === selectedInstId
-  );
-
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (isSuspended) {
       setError(`${selectedInst?.name} tenant is currently suspended by Platform Governance.`);
       return;
     }
-    const idTrim = teacherId.trim().toLowerCase();
+    const idTrim = teacherId.trim();
     if (!idTrim || !password) {
       setError('Enter your institution-issued Teacher ID and Password.');
       return;
     }
-    const found = tenantTeachers.find(
-      (u) =>
-        ((u.rollNo || '').toLowerCase() === idTrim ||
-          u.email.toLowerCase() === idTrim ||
-          u.name.trim().toLowerCase() === idTrim ||
-          u.id.toLowerCase() === idTrim) &&
-        u.password === password
-    );
-    if (!found) {
-      setError(
-        `Invalid Teacher credentials for ${selectedInst?.name || 'selected institution'}.`
-      );
-      return;
+    setIsSubmitting(true);
+    try {
+      const { user, token } = await submitPortalLogin({
+        institutionId: selectedInst?.id || selectedInstId,
+        role: 'teacher',
+        identifier: idTrim,
+        password,
+      });
+      onAuthenticateUser(user, '/teacher/dashboard', token);
+    } catch (err: any) {
+      setError(err?.message || 'Teacher authentication failed.');
+    } finally {
+      setIsSubmitting(false);
     }
-    onAuthenticateUser({ ...found, institutionId: selectedInstId }, '/teacher/dashboard');
   };
 
   return (
@@ -379,9 +401,10 @@ export const TeacherGateway: React.FC<GatewayLoginProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] text-white rounded-xl text-sm font-semibold transition-colors"
+              disabled={isSubmitting}
+              className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] disabled:opacity-60 text-white rounded-xl text-sm font-semibold transition-colors"
             >
-              Access Teacher Portal
+              {isSubmitting ? 'Signing In...' : 'Access Teacher Portal'}
             </button>
           </form>
 
@@ -400,7 +423,6 @@ export const TeacherGateway: React.FC<GatewayLoginProps> = ({
 /* ==================== 3. STAFF PORTAL ENTRY (/staff) ==================== */
 export const StaffGateway: React.FC<GatewayLoginProps> = ({
   institutions,
-  users,
   onNavigate,
   onAuthenticateUser,
 }) => {
@@ -408,40 +430,37 @@ export const StaffGateway: React.FC<GatewayLoginProps> = ({
   const [staffId, setStaffId] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const selectedInst = institutions.find((i) => i.id === selectedInstId) || institutions[0];
   const isSuspended = selectedInst?.status === 'suspended';
 
-  const tenantStaff = users.filter(
-    (u) => u.role === 'staff' && (u.institutionId || 'orasoft') === selectedInstId
-  );
-
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (isSuspended) {
       setError(`${selectedInst?.name} tenant is currently suspended by Platform Governance.`);
       return;
     }
-    const idTrim = staffId.trim().toLowerCase();
+    const idTrim = staffId.trim();
     if (!idTrim || !password) {
       setError('Enter your institution-issued Staff ID and Password.');
       return;
     }
-    const found = tenantStaff.find(
-      (u) =>
-        ((u.rollNo || '').toLowerCase() === idTrim ||
-          u.email.toLowerCase() === idTrim ||
-          u.id.toLowerCase() === idTrim) &&
-        u.password === password
-    );
-    if (!found) {
-      setError(
-        `Invalid Staff credentials for ${selectedInst?.name || 'selected institution'}.`
-      );
-      return;
+    setIsSubmitting(true);
+    try {
+      const { user, token } = await submitPortalLogin({
+        institutionId: selectedInst?.id || selectedInstId,
+        role: 'staff',
+        identifier: idTrim,
+        password,
+      });
+      onAuthenticateUser(user, '/staff/dashboard', token);
+    } catch (err: any) {
+      setError(err?.message || 'Staff authentication failed.');
+    } finally {
+      setIsSubmitting(false);
     }
-    onAuthenticateUser({ ...found, institutionId: selectedInstId }, '/staff/dashboard');
   };
 
   return (
@@ -528,9 +547,10 @@ export const StaffGateway: React.FC<GatewayLoginProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-sm font-semibold transition-colors"
+              disabled={isSubmitting}
+              className="w-full py-3 bg-[#0B2239] hover:bg-[#13406C] disabled:opacity-60 text-white rounded-xl text-sm font-semibold transition-colors"
             >
-              Access Staff Portal
+              {isSubmitting ? 'Signing In...' : 'Access Staff Portal'}
             </button>
           </form>
 
@@ -549,14 +569,12 @@ export const StaffGateway: React.FC<GatewayLoginProps> = ({
 /* ==================== 4. UNIVERSITY ADMIN PORTAL ENTRY (/admin) ==================== */
 interface AdminGatewayProps {
   institutions: Institution[];
-  users: User[];
   onNavigate: (path: string) => void;
-  onAuthenticateAdmin: (adminUser: User) => void;
+  onAuthenticateAdmin: (adminUser: User, token?: string | null) => void;
 }
 
 export const AdminGateway: React.FC<AdminGatewayProps> = ({
   institutions,
-  users,
   onNavigate,
   onAuthenticateAdmin,
 }) => {
@@ -564,55 +582,37 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const selectedOrg = institutions.find((i) => i.id === selectedOrgId) || institutions[0];
   const isSuspended = selectedOrg?.status === 'suspended';
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (isSuspended) {
-      setError(`${selectedOrg?.name} tenant is suspended. Contact the Platform Super Admin.`);
+      setError(`${selectedOrg?.name} tenant is currently suspended. Contact EduOS Support.`);
       return;
     }
-    const uname = username.trim().toLowerCase();
+    const uname = username.trim();
     if (!uname || !password) {
       setError('Enter Username and Password.');
       return;
     }
-
-    const matchedAdmin = users.find(
-      (u) =>
-        u.role === 'admin' &&
-        (u.institutionId || 'orasoft') === selectedOrgId &&
-        (u.email.toLowerCase() === uname ||
-          u.name.toLowerCase() === uname ||
-          (u.rollNo || '').toLowerCase() === uname) &&
-        u.password === password
-    );
-
-    if (matchedAdmin) {
-      onAuthenticateAdmin({ ...matchedAdmin, institutionId: selectedOrgId });
-      return;
-    }
-
-    if (
-      (uname === 'admin' || uname === 'admin@orasoft.edu' || uname === 'admin@eduos.edu') &&
-      password === 'admin123'
-    ) {
-      onAuthenticateAdmin({
-        id: `admin-${selectedOrgId}`,
-        institutionId: selectedOrgId,
-        name: `${selectedOrg?.shortCode || 'Institute'} University Admin`,
-        email: `admin@${selectedOrgId}.edu`,
-        role: 'admin' as Role,
-        profileComplete: true,
-        status: 'active',
+    setIsSubmitting(true);
+    try {
+      const { user, token } = await submitPortalLogin({
+        institutionId: selectedOrg?.id || selectedOrgId,
+        role: 'admin',
+        identifier: uname,
+        password,
       });
-      return;
+      onAuthenticateAdmin(user, token);
+    } catch (err: any) {
+      setError(err?.message || `Invalid credentials for ${selectedOrg?.name || 'Organization'}.`);
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setError(`Invalid credentials for ${selectedOrg?.name || 'Organization'}.`);
   };
 
   return (
@@ -701,15 +701,16 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] text-white rounded-xl text-sm font-bold transition-colors"
+              disabled={isSubmitting}
+              className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] disabled:opacity-60 text-white rounded-xl text-sm font-bold transition-colors"
             >
-              Access Control Center
+              {isSubmitting ? 'Authenticating...' : 'Access Control Center'}
             </button>
           </form>
 
           <div className="pt-4 border-t border-white/10 space-y-2.5 text-center">
             <p className="text-xs text-slate-300">
-              University not provisioned yet? Institutions require Platform Super Admin verification.
+              University not provisioned yet? Institutions require accreditation verification before tenant activation.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-semibold">
               <button
@@ -726,13 +727,6 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
               >
                 Book Demo
               </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('/super-admin')}
-                className="text-teal-200 hover:underline"
-              >
-                Platform Super Admin
-              </button>
             </div>
           </div>
         </div>
@@ -741,158 +735,16 @@ export const AdminGateway: React.FC<AdminGatewayProps> = ({
   );
 };
 
-/* ==================== 5. PLATFORM SUPER ADMIN PORTAL (/super-admin) ==================== */
-interface SuperAdminGatewayProps {
-  users: User[];
-  onNavigate: (path: string) => void;
-  onAuthenticateSuperAdmin: (superAdmin: User) => void;
-}
-
-export const SuperAdminGateway: React.FC<SuperAdminGatewayProps> = ({
-  users,
-  onNavigate,
-  onAuthenticateSuperAdmin,
-}) => {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    const uname = username.trim().toLowerCase();
-    if (!uname || !password) {
-      setError('Enter Platform Super Admin credentials.');
-      return;
-    }
-
-    const matched = users.find(
-      (u) =>
-        u.role === 'super_admin' &&
-        (u.email.toLowerCase() === uname || u.name.toLowerCase() === uname) &&
-        u.password === password
-    );
-
-    if (matched) {
-      onAuthenticateSuperAdmin(matched);
-      return;
-    }
-
-    if (
-      (uname === 'superadmin' ||
-        uname === 'superadmin@orasoft.cloud' ||
-        uname === 'superadmin@eduos.cloud') &&
-      password === 'superadmin123'
-    ) {
-      onAuthenticateSuperAdmin({
-        id: 'platform-super-admin',
-        name: 'Platform Super Admin',
-        email: uname === 'superadmin@orasoft.cloud' ? 'superadmin@orasoft.cloud' : 'superadmin@eduos.cloud',
-        role: 'super_admin',
-        profileComplete: true,
-        status: 'active',
-      });
-      return;
-    }
-
-    setError('Invalid Platform Super Admin credentials.');
-  };
-
-  return (
-    <div className="min-h-screen bg-[#071729] text-slate-100 flex flex-col items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md space-y-6">
-        <button
-          onClick={() => onNavigate('/portals')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-teal-300 hover:text-white transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" /> Back to Portal Directory
-        </button>
-
-        <div className="bg-[#0B2239] border border-white/10 rounded-2xl p-8 space-y-6 shadow-xl">
-          <div className="pb-2 border-b border-white/10">
-            <EduOSLogo
-              variant="gateway"
-              darkSurface={true}
-              subtitle="Tenant Verification & Global Platform Governance"
-            />
-          </div>
-
-          <div className="flex items-center gap-3.5 border-b border-white/10 pb-4">
-            <div className="w-11 h-11 rounded-xl bg-[#0D9488]/20 text-[#2DD4BF] flex items-center justify-center shrink-0">
-              <Shield className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="font-display text-xl font-extrabold text-white tracking-tight">
-                Platform Super Admin
-              </h1>
-              <p className="text-xs text-slate-300 mt-0.5">
-                Multi-Tenant Provisioning &amp; Accreditation Oversight
-              </p>
-            </div>
-          </div>
-
-          {error && (
-            <div className="p-3.5 bg-red-950/70 border border-red-800 text-red-200 rounded-xl text-xs font-semibold">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-200 mb-1">
-                Super Admin ID or Email
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="superadmin@eduos.cloud"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#071729] border border-white/15 rounded-xl text-sm text-white outline-none focus:border-[#14B8A6]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-200 mb-1">Password</label>
-              <input
-                type="password"
-                required
-                placeholder="Enter platform governance password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#071729] border border-white/15 rounded-xl text-sm text-white outline-none focus:border-[#14B8A6]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] text-white rounded-xl text-sm font-bold transition-colors"
-            >
-              Access Super Admin Console
-            </button>
-          </form>
-
-          <p className="text-xs text-slate-300 pt-2 border-t border-white/10">
-            Authorized platform operators review university accreditation documents, approve tenants, and monitor enterprise inquiries.
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/* ==================== 6. PARENT MONITORING PORTAL ENTRY (/parent) ==================== */
+/* ==================== 5. PARENT MONITORING PORTAL ENTRY (/parent) ==================== */
 interface ParentGatewayProps {
   institutions: Institution[];
-  users: User[];
   currentUser?: User | null;
   onNavigate: (path: string) => void;
-  onAuthenticateParent: (parentSession: User) => void;
+  onAuthenticateParent: (parentSession: User, token?: string | null) => void;
 }
 
 export const ParentGateway: React.FC<ParentGatewayProps> = ({
   institutions,
-  users,
   currentUser,
   onNavigate,
   onAuthenticateParent,
@@ -905,121 +757,41 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const selectedInst = institutions.find((i) => i.id === selectedInstId) || institutions[0];
   const isSuspended = selectedInst?.status === 'suspended';
 
-  const tenantStudents = users.filter(
-    (u) => u.role === 'student' && (u.institutionId || 'orasoft') === selectedInstId
-  );
-  const tenantParents = users.filter(
-    (u) => u.role === 'parent' && (u.institutionId || 'orasoft') === selectedInstId
-  );
-
-  const phoneMatches = (stored?: string, inputDigits?: string) => {
-    const a = (stored || '').replace(/[^0-9]/g, '');
-    const b = inputDigits || '';
-    if (!a || b.length < 7) return false;
-    if (a === b) return true;
-    return a.length >= 10 && b.length >= 10 && a.slice(-10) === b.slice(-10);
-  };
-
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (isSuspended) {
       setError(`${selectedInst?.name} tenant is currently suspended.`);
       return;
     }
-    const q = identifier.trim().toLowerCase();
+    const q = identifier.trim();
     if (!q || !password) {
       setError('Enter your Parent ID or Registered Phone Number and Password.');
       return;
     }
 
-    const qPhone = q.replace(/[^0-9]/g, '');
-
-    // 1. Check dedicated Parent role accounts provisioned by University Admin
-    const matchedParentAccount = tenantParents.find((p) => {
-      const idMatches =
-        (p.rollNo || '').toLowerCase() === q ||
-        p.id.toLowerCase() === q ||
-        (p.email || '').toLowerCase() === q ||
-        phoneMatches(p.phone, qPhone) ||
-        phoneMatches(p.parentPhone, qPhone);
-      if (!idMatches) return false;
-      const expectedPassword = p.password || p.parentPassword || 'parent123';
-      return password === expectedPassword;
-    });
-
-    if (matchedParentAccount) {
-      const candidateLinkedIds =
-        matchedParentAccount.linkedStudentIds && matchedParentAccount.linkedStudentIds.length > 0
-          ? matchedParentAccount.linkedStudentIds
-          : matchedParentAccount.rollNo
-          ? [matchedParentAccount.rollNo]
-          : [];
-
-      const validLinkedStudents = tenantStudents.filter(
-        (s) => candidateLinkedIds.includes(s.id) || candidateLinkedIds.includes(s.rollNo || '')
-      );
-
-      if (validLinkedStudents.length === 0) {
-        setError(
-          'Authorization denied: This Parent account is not linked to any enrolled student record. Contact your University Admin.'
-        );
-        return;
-      }
-
-      const parentSession: User = {
-        ...matchedParentAccount,
-        institutionId: selectedInstId,
+    setIsSubmitting(true);
+    try {
+      const { user, token } = await submitPortalLogin({
+        institutionId: selectedInst?.id || selectedInstId,
         role: 'parent',
-        linkedStudentIds: validLinkedStudents.map((s) => s.id),
-      };
-      onAuthenticateParent(parentSession);
-      return;
-    }
-
-    // 2. Check student-linked guardian credentials configured by University Admin
-    const matchedStudents = tenantStudents.filter((s) => {
-      const idMatches =
-        (s.rollNo || '').toLowerCase() === q ||
-        (s.parentEmail || '').toLowerCase() === q ||
-        s.id.toLowerCase() === q ||
-        phoneMatches(s.parentPhone, qPhone);
-
-      if (!idMatches) return false;
-      const expectedPassword = s.parentPassword || s.password || 'parent123';
-      return password === expectedPassword;
-    });
-
-    if (matchedStudents.length === 0) {
+        identifier: q,
+        password,
+      });
+      onAuthenticateParent(user, token);
+    } catch (err: any) {
       setError(
-        `Invalid Parent ID / Registered Phone or Password for ${selectedInst?.name || 'selected institution'}.`
+        err?.message ||
+          `Invalid Parent ID / Registered Phone or Password for ${selectedInst?.name || 'selected institution'}.`
       );
-      return;
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const primaryStudent = matchedStudents[0];
-    const parentSession: User = {
-      id: `parent-${primaryStudent.id}`,
-      institutionId: selectedInstId,
-      campusId: primaryStudent.campusId,
-      name:
-        primaryStudent.fatherName ||
-        primaryStudent.motherName ||
-        `Parent of ${primaryStudent.name}`,
-      email: primaryStudent.parentEmail || primaryStudent.email,
-      role: 'parent',
-      rollNo: `PAR-${primaryStudent.rollNo || primaryStudent.id}`,
-      phone: primaryStudent.parentPhone,
-      linkedStudentIds: matchedStudents.map((s) => s.id),
-      profileComplete: true,
-      status: 'active',
-    };
-
-    onAuthenticateParent(parentSession);
   };
 
   return (
@@ -1128,9 +900,10 @@ export const ParentGateway: React.FC<ParentGatewayProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 bg-[#0B2239] hover:bg-[#13406C] text-white rounded-xl text-sm font-semibold transition-colors"
+              disabled={isSubmitting}
+              className="w-full py-3 bg-[#0B2239] hover:bg-[#13406C] disabled:opacity-60 text-white rounded-xl text-sm font-semibold transition-colors"
             >
-              Login
+              {isSubmitting ? 'Verifying Parent Session...' : 'Login'}
             </button>
           </form>
 

@@ -7,75 +7,182 @@ import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type, Modality } from '@google/genai';
 import mammoth from 'mammoth';
 import { extractText as extractPdfText } from 'unpdf';
+import { eduosRepository } from './services/eduosRepository';
+import {
+  KB_EMBEDDING_DIMENSIONS,
+  knowledgeBaseRepository,
+  KbMaterialCategory,
+  StoredKbChunk,
+  StoredKbDocument,
+} from './services/knowledgeBaseRepository';
+import {
+  extractPlatformAdminSession,
+  registerPlatformAdminRoutes,
+} from './services/platformAdminAuthServer';
+import {
+  extractTenantSession,
+  registerTenantAuthAndDataRoutes,
+} from './services/tenantAuthServer';
+import { registerAttendanceHubRoutes } from './services/attendanceHubServer';
+import { registerFacePlusRoutes } from './services/facePlusServer';
+import { cameraRepository } from './services/cameraRepository';
+import { registerCameraRoutes } from './services/cameraRoutesServer';
+import { buildEnterpriseDemoUniversity, DEMO_UNIV_ID } from './constants/enterpriseDemoUniversity';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = 3000;
 const DATA_DIR = path.join(__dirname, 'data');
-const KB_FILE = path.join(DATA_DIR, 'knowledge_base.json');
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 
-interface StoredDocument {
-  id: string;
-  institutionId?: string;
-  fileName: string;
-  fileType: string;
-  materialCategory: 'notes' | 'pdf' | 'docx' | 'assignment' | 'course_material' | 'past_paper';
-  courseId: string;
-  subjectId?: string;
-  uploadedBy: string;
-  uploadedByName: string;
-  uploadDate: string;
-  chunkCount: number;
-  textPreview: string;
-  fullText: string;
-}
-
-interface StoredChunk {
-  id: string;
-  institutionId?: string;
-  documentId: string;
-  fileName: string;
-  courseId: string;
-  subjectId?: string;
-  materialCategory: string;
-  chunkIndex: number;
-  text: string;
-  embedding: number[];
-}
-
-interface KnowledgeBaseStore {
-  documents: StoredDocument[];
-  chunks: StoredChunk[];
-}
-
-function loadKB(): KnowledgeBaseStore {
-  try {
-    if (fs.existsSync(KB_FILE)) {
-      const raw = fs.readFileSync(KB_FILE, 'utf-8');
-      const parsed = JSON.parse(raw);
-      return {
-        documents: Array.isArray(parsed.documents) ? parsed.documents : [],
-        chunks: Array.isArray(parsed.chunks) ? parsed.chunks : [],
-      };
+function isKbSameOriginMutation(req: Request): boolean {
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '')
+    .toString()
+    .split(',')[0]
+    .trim();
+  if (origin && host) {
+    try {
+      if (new URL(origin).host === host) return true;
+    } catch {
+      return false;
     }
-  } catch (err) {
-    console.error('Failed to read knowledge_base.json:', err);
   }
-  return { documents: [], chunks: [] };
+  return req.headers['x-requested-with'] === 'EduOS-Platform';
 }
 
-function saveKB(store: KnowledgeBaseStore) {
-  fs.writeFileSync(KB_FILE, JSON.stringify(store), 'utf-8');
+type KbCallerResolution =
+  | {
+      kind: 'tenant';
+      institutionId: string;
+      role: string;
+      userId: string;
+    }
+  | {
+      kind: 'platform_admin';
+      role: 'platform_admin';
+      operator: string;
+    }
+  | {
+      errorStatus: number;
+      error: string;
+    };
+
+function resolveKbCaller(req: Request): KbCallerResolution {
+  const tenant = extractTenantSession(req);
+  if (tenant) {
+    if (
+      tenant.viaCookie &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase()) &&
+      !isKbSameOriginMutation(req)
+    ) {
+      return { errorStatus: 403, error: 'Cross-origin request blocked.' };
+    }
+    const inst = eduosRepository.getInstitutionById(tenant.session.institutionId);
+    if (!inst || inst.status === 'suspended') {
+      return { errorStatus: 403, error: 'Institution tenant is currently suspended.' };
+    }
+    return {
+      kind: 'tenant',
+      institutionId: tenant.session.institutionId,
+      role: tenant.session.role,
+      userId: tenant.session.userId,
+    };
+  }
+
+  const platformAdmin = extractPlatformAdminSession(req);
+  if (platformAdmin) {
+    if (
+      platformAdmin.viaCookie &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase()) &&
+      !isKbSameOriginMutation(req)
+    ) {
+      return { errorStatus: 403, error: 'Cross-origin request blocked.' };
+    }
+    return {
+      kind: 'platform_admin',
+      role: 'platform_admin',
+      operator: platformAdmin.session.operator,
+    };
+  }
+
+  return {
+    errorStatus: 401,
+    error: 'Authentication required to access Knowledge Base and AI features.',
+  };
+}
+
+function parseGeminiError(
+  error: any,
+  fallbackMessage = 'Gemini AI request failed.'
+): { status: number; message: string; isAuthError: boolean } {
+  const rawMessage = String(error?.message || error || '');
+  const rawStatus = Number(error?.status || error?.code || 0);
+
+  const isAuth =
+    rawStatus === 401 ||
+    rawStatus === 403 ||
+    /ACCESS_TOKEN_TYPE_UNSUPPORTED|API_KEY_INVALID|API key not valid|UNAUTHENTICATED|PERMISSION_DENIED|GEMINI_API_KEY is not configured/i.test(
+      rawMessage
+    );
+
+  if (isAuth) {
+    const status = rawStatus === 403 || /PERMISSION_DENIED/i.test(rawMessage) ? 403 : 401;
+    return {
+      status,
+      isAuthError: true,
+      message:
+        'Gemini API key is missing or invalid. Please check or select a valid GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
+
+  if (rawStatus === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(rawMessage)) {
+    return {
+      status: 429,
+      isAuthError: false,
+      message:
+        'Gemini API quota limit reached. Please try again shortly or verify your billing-enabled key in Settings > Secrets.',
+    };
+  }
+
+  if (rawStatus === 404 || /NOT_FOUND/i.test(rawMessage)) {
+    return {
+      status: 404,
+      isAuthError: false,
+      message: 'Requested Gemini model was not found or is unsupported.',
+    };
+  }
+
+  return {
+    status: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500,
+    isAuthError: false,
+    message: rawMessage || fallbackMessage,
+  };
+}
+
+function sendGeminiError(
+  res: Response,
+  label: string,
+  error: any,
+  fallbackMessage: string,
+  extra: Record<string, unknown> = {}
+) {
+  const parsed = parseGeminiError(error, fallbackMessage);
+  if (parsed.isAuthError) {
+    console.warn(`${label}: ${parsed.message}`);
+  } else {
+    console.error(`${label}:`, parsed.message);
+  }
+  return res.status(parsed.status).json({ ...extra, error: parsed.message });
 }
 
 function getAI() {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }
@@ -90,7 +197,7 @@ function getAI() {
 }
 
 function getTtsAI() {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }
@@ -134,35 +241,6 @@ function chunkText(text: string, chunkSize = 900, overlap = 150): string[] {
   return chunks;
 }
 
-// Cosine similarity for vector search
-function cosineSimilarity(a: number[], b: number[]): number {
-  if (!a.length || !b.length || a.length !== b.length) return 0;
-  let dot = 0;
-  let normA = 0;
-  let normB = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
-  }
-  const denom = Math.sqrt(normA) * Math.sqrt(normB);
-  return denom === 0 ? 0 : dot / denom;
-}
-
-function keywordOverlapScore(query: string, text: string): number {
-  const qWords = query
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 2);
-  if (qWords.length === 0) return 0;
-  const tLower = text.toLowerCase();
-  let hits = 0;
-  for (const w of qWords) {
-    if (tLower.includes(w)) hits++;
-  }
-  return hits / qWords.length;
-}
-
 async function generateEmbeddingsBatch(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return [];
   const ai = getAI();
@@ -174,6 +252,9 @@ async function generateEmbeddingsBatch(texts: string[]): Promise<number[][]> {
     const result = await ai.models.embedContent({
       model: 'gemini-embedding-2',
       contents: batch,
+      config: {
+        outputDimensionality: KB_EMBEDDING_DIMENSIONS,
+      },
     });
     const embeddings = result.embeddings || [];
     for (let j = 0; j < batch.length; j++) {
@@ -277,62 +358,73 @@ async function extractDocumentText(params: {
 
 async function retrieveRelevantChunks(params: {
   query: string;
-  institutionId?: string;
+  institutionId: string;
   courseId?: string;
   subjectId?: string;
   documentIds?: string[];
   topK?: number;
 }) {
   const { query, institutionId, courseId, subjectId, documentIds, topK = 6 } = params;
-  const store = loadKB();
-
-  let candidates = store.chunks;
-  if (institutionId) {
-    candidates = candidates.filter((c) => (c.institutionId || 'orasoft') === institutionId);
-  }
-  if (documentIds && documentIds.length > 0) {
-    candidates = candidates.filter((c) => documentIds.includes(c.documentId));
-  } else {
-    if (courseId) {
-      const courseMatches = candidates.filter((c) => c.courseId === courseId);
-      if (courseMatches.length > 0) candidates = courseMatches;
-    }
-    if (subjectId) {
-      const subjectMatches = candidates.filter((c) => c.subjectId === subjectId);
-      if (subjectMatches.length > 0) candidates = subjectMatches;
-    }
-  }
-
-  if (candidates.length === 0) return [];
 
   let queryVector: number[] = [];
   try {
     const [vec] = await generateEmbeddingsBatch([query]);
     queryVector = vec || [];
   } catch (err) {
-    console.warn('Query embedding failed, falling back to keyword search:', err);
+    const parsed = parseGeminiError(err, 'Query embedding failed.');
+    if (parsed.isAuthError) {
+      throw err;
+    }
+    console.warn('Query embedding unavailable, falling back to keyword search:', parsed.message);
   }
 
-  const scored = candidates.map((chunk) => {
-    const vecScore = queryVector.length > 0 ? cosineSimilarity(queryVector, chunk.embedding) : 0;
-    const kwScore = keywordOverlapScore(query, chunk.text);
-    const combinedScore = queryVector.length > 0 ? vecScore * 0.8 + kwScore * 0.2 : kwScore;
-    return { chunk, score: combinedScore };
+  return knowledgeBaseRepository.searchRelevantChunks({
+    query,
+    queryVector,
+    institutionId,
+    courseId,
+    subjectId,
+    documentIds,
+    topK,
   });
-
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, topK);
 }
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '50mb' }));
+
+  await eduosRepository.init(DATA_DIR);
+  await cameraRepository.init(DATA_DIR);
+  const demoUnivBundle = buildEnterpriseDemoUniversity();
+  await cameraRepository.seedDemoCamerasIfEmpty(DEMO_UNIV_ID, {
+    cameras: demoUnivBundle.cameras,
+    assignments: demoUnivBundle.cameraAssignments,
+    healthLogs: demoUnivBundle.cameraHealthLogs,
+  });
+  await knowledgeBaseRepository.init(DATA_DIR, generateEmbeddingsBatch);
+  await knowledgeBaseRepository.seedDemoDocumentsIfEmpty(
+    DEMO_UNIV_ID,
+    demoUnivBundle.knowledgeDocuments
+  );
+  await registerPlatformAdminRoutes(app, DATA_DIR);
+  registerTenantAuthAndDataRoutes(app);
+  registerAttendanceHubRoutes(app);
+  registerCameraRoutes(app);
+  registerFacePlusRoutes(app);
 
   // Health check
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       ok: true,
-      geminiConfigured: !!process.env.GEMINI_API_KEY,
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      facePlusConfigured: Boolean(
+        process.env.FACEPLUSPLUS_API_KEY && process.env.FACEPLUSPLUS_API_SECRET
+      ),
+      supabaseConfigured: eduosRepository.isSupabaseConfigured(),
+      supabaseActive: eduosRepository.isSupabaseActive(),
+      kbPostgresActive: knowledgeBaseRepository.isPostgresActive(),
+      camerasPostgresActive: cameraRepository.isPostgresActive(),
     });
   });
 
@@ -370,8 +462,9 @@ async function startServer() {
       const result = JSON.parse(response.text || '{"isLive": false}');
       res.json({ isLive: Boolean(result.isLive && (result.confidence ?? 0) > 0.7), result });
     } catch (error: any) {
-      console.error('Liveness check failed:', error);
-      res.status(500).json({ isLive: false, error: error.message || 'Liveness check failed' });
+      return sendGeminiError(res, 'Liveness check failed', error, 'Liveness check failed', {
+        isLive: false,
+      });
     }
   });
 
@@ -396,8 +489,7 @@ async function startServer() {
       });
       res.json({ text: response.text || '' });
     } catch (error: any) {
-      console.error('Gemini chat failed:', error);
-      res.status(500).json({ error: error.message || 'Chat request failed' });
+      return sendGeminiError(res, 'Gemini chat failed', error, 'Chat request failed');
     }
   });
 
@@ -421,8 +513,7 @@ async function startServer() {
       });
       res.json({ text: response.text || '' });
     } catch (error: any) {
-      console.error('Audio transcription failed:', error);
-      res.status(500).json({ error: error.message || 'Transcription failed' });
+      return sendGeminiError(res, 'Audio transcription failed', error, 'Transcription failed');
     }
   });
 
@@ -445,33 +536,52 @@ async function startServer() {
       const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       res.json({ audioBase64: base64Audio || null });
     } catch (error: any) {
-      console.error('TTS failed:', error);
-      res.status(500).json({ error: error.message || 'TTS failed' });
+      return sendGeminiError(res, 'TTS failed', error, 'TTS failed');
     }
   });
 
-  // --- TASK 3: TEACHER KNOWLEDGE BASE & VECTOR STORE ---
+  // --- TASK 3: TEACHER KNOWLEDGE BASE & VECTOR STORE (PostgreSQL + pgvector) ---
 
-  app.get('/api/kb/documents', (req: Request, res: Response) => {
-    const store = loadKB();
-    const { institutionId, courseId, category } = req.query;
-    let docs = store.documents.map(({ fullText, ...meta }) => meta);
-    if (institutionId && typeof institutionId === 'string') {
-      docs = docs.filter((d) => (d.institutionId || 'orasoft') === institutionId);
+  app.get('/api/kb/documents', async (req: Request, res: Response) => {
+    const caller = resolveKbCaller(req);
+    if ('errorStatus' in caller) {
+      return res.status(caller.errorStatus).json({ error: caller.error });
     }
-    if (courseId && typeof courseId === 'string') {
-      docs = docs.filter((d) => d.courseId === courseId);
+    try {
+      const { institutionId: qInstId, courseId, category } = req.query;
+      const scopedInstitutionId =
+        caller.kind === 'tenant'
+          ? caller.institutionId
+          : typeof qInstId === 'string' && qInstId.trim()
+          ? qInstId.trim()
+          : undefined;
+
+      const docs = await knowledgeBaseRepository.listDocuments({
+        institutionId: scopedInstitutionId,
+        courseId: typeof courseId === 'string' && courseId.trim() ? courseId.trim() : undefined,
+        category: typeof category === 'string' && category.trim() ? category.trim() : undefined,
+      });
+      return res.json({ documents: docs });
+    } catch (error: any) {
+      console.error('KB list error:', error);
+      return res.status(500).json({ error: error.message || 'Failed to load documents.' });
     }
-    if (category && typeof category === 'string') {
-      docs = docs.filter((d) => d.materialCategory === category);
-    }
-    res.json({ documents: docs });
   });
 
   app.post('/api/kb/upload', async (req: Request, res: Response) => {
+    const caller = resolveKbCaller(req);
+    if ('errorStatus' in caller) {
+      return res.status(caller.errorStatus).json({ error: caller.error });
+    }
+    if (caller.kind === 'tenant' && caller.role !== 'teacher' && caller.role !== 'admin') {
+      return res
+        .status(403)
+        .json({ error: 'Only Teachers or University Admins may upload Knowledge Base documents.' });
+    }
+
     try {
       const {
-        institutionId = 'orasoft',
+        institutionId: bodyInstId,
         fileName,
         fileType,
         mimeType,
@@ -488,6 +598,13 @@ async function startServer() {
         return res.status(400).json({ error: 'fileName is required' });
       }
 
+      const scopedInstitutionId =
+        caller.kind === 'tenant'
+          ? caller.institutionId
+          : typeof bodyInstId === 'string' && bodyInstId.trim()
+          ? bodyInstId.trim()
+          : 'orasoft';
+
       const extracted = await extractDocumentText({ fileName, mimeType, base64Data, rawText });
       if (!extracted || extracted.length < 10) {
         return res.status(400).json({ error: 'Could not extract readable text from this file.' });
@@ -501,15 +618,15 @@ async function startServer() {
       const vectors = await generateEmbeddingsBatch(textChunks);
       const docId = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-      const storedDoc: StoredDocument = {
+      const storedDoc: StoredKbDocument = {
         id: docId,
-        institutionId,
+        institutionId: scopedInstitutionId,
         fileName,
         fileType: fileType || path.extname(fileName).replace('.', '').toUpperCase() || 'DOC',
-        materialCategory,
+        materialCategory: materialCategory as KbMaterialCategory,
         courseId,
         subjectId,
-        uploadedBy,
+        uploadedBy: caller.kind === 'tenant' ? caller.userId : uploadedBy,
         uploadedByName,
         uploadDate: new Date().toISOString(),
         chunkCount: textChunks.length,
@@ -517,9 +634,9 @@ async function startServer() {
         fullText: extracted.slice(0, 120000),
       };
 
-      const storedChunks: StoredChunk[] = textChunks.map((text, idx) => ({
+      const storedChunks: StoredKbChunk[] = textChunks.map((text, idx) => ({
         id: `${docId}-c${idx}`,
-        institutionId,
+        institutionId: scopedInstitutionId,
         documentId: docId,
         fileName,
         courseId,
@@ -530,36 +647,54 @@ async function startServer() {
         embedding: vectors[idx] || [],
       }));
 
-      const store = loadKB();
-      store.documents.unshift(storedDoc);
-      store.chunks.push(...storedChunks);
-      saveKB(store);
+      await knowledgeBaseRepository.insertDocumentWithChunks(storedDoc, storedChunks);
 
-      const { fullText, ...docMeta } = storedDoc;
-      res.json({ document: docMeta, chunkCount: storedChunks.length });
+      const { fullText: _omit, ...docMeta } = storedDoc;
+      return res.json({ document: docMeta, chunkCount: storedChunks.length });
     } catch (error: any) {
-      console.error('KB upload error:', error);
-      res.status(500).json({ error: error.message || 'Failed to process and index document.' });
+      return sendGeminiError(
+        res,
+        'KB upload error',
+        error,
+        'Failed to process and index document.'
+      );
     }
   });
 
-  app.delete('/api/kb/documents/:id', (req: Request, res: Response) => {
-    const { id } = req.params;
-    const store = loadKB();
-    const beforeCount = store.documents.length;
-    store.documents = store.documents.filter((d) => d.id !== id);
-    store.chunks = store.chunks.filter((c) => c.documentId !== id);
-    saveKB(store);
-    res.json({ deleted: store.documents.length < beforeCount });
+  app.delete('/api/kb/documents/:id', async (req: Request, res: Response) => {
+    const caller = resolveKbCaller(req);
+    if ('errorStatus' in caller) {
+      return res.status(caller.errorStatus).json({ error: caller.error });
+    }
+    if (caller.kind === 'tenant' && caller.role !== 'teacher' && caller.role !== 'admin') {
+      return res
+        .status(403)
+        .json({ error: 'Only Teachers or University Admins may delete Knowledge Base documents.' });
+    }
+    try {
+      const deleted = await knowledgeBaseRepository.deleteDocument(
+        String(req.params.id),
+        caller.kind === 'tenant' ? caller.institutionId : undefined
+      );
+      return res.json({ deleted });
+    } catch (error: any) {
+      console.error('KB delete error:', error);
+      return res.status(500).json({ error: error.message || 'Failed to delete document.' });
+    }
   });
 
   // --- TASK 2: RAG AI STUDY ASSISTANT ---
 
   app.post('/api/ai/study-assistant', async (req: Request, res: Response) => {
+    const caller = resolveKbCaller(req);
+    if ('errorStatus' in caller) {
+      return res.status(caller.errorStatus).json({ error: caller.error });
+    }
+
     try {
       const {
         query,
-        institutionId,
+        institutionId: bodyInstId,
         courseId,
         subjectId,
         mode = 'chat',
@@ -571,9 +706,16 @@ async function startServer() {
         return res.status(400).json({ error: 'Query is required.' });
       }
 
+      const scopedInstId =
+        caller.kind === 'tenant'
+          ? caller.institutionId
+          : typeof bodyInstId === 'string' && bodyInstId.trim()
+          ? bodyInstId.trim()
+          : 'orasoft';
+
       const retrieved = await retrieveRelevantChunks({
         query: `${mode} ${query}`,
-        institutionId,
+        institutionId: scopedInstId,
         courseId,
         subjectId,
         topK: 6,
@@ -649,20 +791,31 @@ Rules:
         sources,
       });
     } catch (error: any) {
-      console.error('AI Study Assistant error:', error);
-      res.status(500).json({ error: error.message || 'Study assistant failed.' });
+      return sendGeminiError(res, 'AI Study Assistant error', error, 'Study assistant failed.');
     }
   });
 
   // --- TASK 4: EXAM PREPARATION AGENT ---
 
   app.post('/api/ai/exam-prep', async (req: Request, res: Response) => {
+    const caller = resolveKbCaller(req);
+    if ('errorStatus' in caller) {
+      return res.status(caller.errorStatus).json({ error: caller.error });
+    }
+
     try {
-      const { institutionId, courseId, courseTitle, subjectId, subjectTitle, examType = 'Final Exam', customFocus = '' } = req.body;
+      const { institutionId: bodyInstId, courseId, courseTitle, subjectId, subjectTitle, examType = 'Final Exam', customFocus = '' } = req.body;
+
+      const scopedInstId =
+        caller.kind === 'tenant'
+          ? caller.institutionId
+          : typeof bodyInstId === 'string' && bodyInstId.trim()
+          ? bodyInstId.trim()
+          : 'orasoft';
 
       const retrieved = await retrieveRelevantChunks({
         query: `${courseTitle || courseId || ''} ${subjectTitle || ''} ${examType} ${customFocus} syllabus topics questions`,
-        institutionId,
+        institutionId: scopedInstId,
         courseId,
         subjectId,
         topK: 10,
@@ -809,23 +962,41 @@ ${contextBlock}`,
         sourcesUsed: Array.from(new Set(retrieved.map((r) => r.chunk.fileName))),
       });
     } catch (error: any) {
-      console.error('Exam Prep Agent error:', error);
-      res.status(500).json({ error: error.message || 'Exam preparation generation failed.' });
+      return sendGeminiError(
+        res,
+        'Exam Prep Agent error',
+        error,
+        'Exam preparation generation failed.'
+      );
     }
   });
 
   // --- TASK 5: PAST PAPER ANALYZER ---
 
   app.post('/api/ai/past-paper-analyze', async (req: Request, res: Response) => {
-    try {
-      const { documentIds = [], uploadedFiles = [], subjectTitle = '' } = req.body;
+    const caller = resolveKbCaller(req);
+    if ('errorStatus' in caller) {
+      return res.status(caller.errorStatus).json({ error: caller.error });
+    }
 
-      const store = loadKB();
+    try {
+      const { documentIds = [], uploadedFiles = [], subjectTitle = '', institutionId: bodyInstId } = req.body;
+
+      const scopedInstId =
+        caller.kind === 'tenant'
+          ? caller.institutionId
+          : typeof bodyInstId === 'string' && bodyInstId.trim()
+          ? bodyInstId.trim()
+          : undefined;
+
       const paperTexts: { name: string; content: string }[] = [];
 
-      // 1. From Knowledge Base selected documents
+      // 1. From Knowledge Base selected documents (strictly scoped to caller's institution)
       if (Array.isArray(documentIds) && documentIds.length > 0) {
-        const selectedDocs = store.documents.filter((d) => documentIds.includes(d.id));
+        const selectedDocs = await knowledgeBaseRepository.getDocumentsByIds(
+          documentIds.map(String),
+          scopedInstId
+        );
         for (const doc of selectedDocs) {
           paperTexts.push({ name: doc.fileName, content: doc.fullText.slice(0, 30000) });
         }
@@ -963,17 +1134,26 @@ ${contextBlock}`,
         papersAnalyzed: paperTexts.map((p) => p.name),
       });
     } catch (error: any) {
-      console.error('Past Paper Analyzer error:', error);
-      res.status(500).json({ error: error.message || 'Past paper analysis failed.' });
+      return sendGeminiError(
+        res,
+        'Past Paper Analyzer error',
+        error,
+        'Past paper analysis failed.'
+      );
     }
   });
 
   // --- TASK 6: QUIZ GENERATOR & GRADER ---
 
   app.post('/api/ai/quiz-generate', async (req: Request, res: Response) => {
+    const caller = resolveKbCaller(req);
+    if ('errorStatus' in caller) {
+      return res.status(caller.errorStatus).json({ error: caller.error });
+    }
+
     try {
       const {
-        institutionId,
+        institutionId: bodyInstId,
         courseId,
         subjectId,
         subjectTitle = '',
@@ -984,9 +1164,16 @@ ${contextBlock}`,
         topicFocus = '',
       } = req.body;
 
+      const scopedInstId =
+        caller.kind === 'tenant'
+          ? caller.institutionId
+          : typeof bodyInstId === 'string' && bodyInstId.trim()
+          ? bodyInstId.trim()
+          : 'orasoft';
+
       const retrieved = await retrieveRelevantChunks({
         query: `${subjectTitle} ${topicFocus} key concepts definitions facts quiz`,
-        institutionId,
+        institutionId: scopedInstId,
         courseId,
         subjectId,
         documentIds,
@@ -1051,12 +1238,16 @@ ${contextBlock}`,
         sourcesUsed: Array.from(new Set(retrieved.map((r) => r.chunk.fileName))),
       });
     } catch (error: any) {
-      console.error('Quiz generator error:', error);
-      res.status(500).json({ error: error.message || 'Quiz generation failed.' });
+      return sendGeminiError(res, 'Quiz generator error', error, 'Quiz generation failed.');
     }
   });
 
   app.post('/api/ai/quiz-grade', async (req: Request, res: Response) => {
+    const caller = resolveKbCaller(req);
+    if ('errorStatus' in caller) {
+      return res.status(caller.errorStatus).json({ error: caller.error });
+    }
+
     try {
       const { questions = [], answers = {} } = req.body;
       const ai = getAI();
@@ -1141,8 +1332,7 @@ ${contextBlock}`,
         results,
       });
     } catch (error: any) {
-      console.error('Quiz grading error:', error);
-      res.status(500).json({ error: error.message || 'Quiz grading failed.' });
+      return sendGeminiError(res, 'Quiz grading error', error, 'Quiz grading failed.');
     }
   });
 

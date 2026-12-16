@@ -5,7 +5,7 @@ export const EDUOS_LOGO_SRC = '/assets/aistudio/image_5821b7d4.png';
 interface EduOSLogoProps {
   /**
    * - `compact`: Compact framed logo for top navigation bars and sidebars
-   * - `gateway`: Centered prominent brand card for /student, /teacher, /staff, /parent, /admin, /super-admin login pages
+   * - `gateway`: Centered prominent brand card for /student, /teacher, /staff, /parent, /admin login pages
    * - `hero`: Large showcase lockup for the landing page hero
    * - `report`: Clean header lockup for PDF exports, certificates, and printed reports
    */

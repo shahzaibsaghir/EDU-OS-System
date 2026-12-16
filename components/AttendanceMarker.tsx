@@ -1,6 +1,10 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { checkLiveness } from '../services/geminiService';
-import { checkLivenessWithFacePlus, compareFaces } from '../services/facePlusService';
+import {
+  checkLivenessWithFacePlus,
+  compareFaces,
+  isFacePlusConfigured,
+} from '../services/facePlusService';
 import { extractFaceDescriptor, compareFaceDescriptors } from '../services/localFaceService';
 import { CheckpointType, InstituteEvent, Subject } from '../types';
 
@@ -179,8 +183,9 @@ export const AttendanceMarker: React.FC<AttendanceMarkerProps> = ({
     let isLive = false;
     let isIdentified = true;
     let confidence = 96.4;
+    const facePlusAvailable = await isFacePlusConfigured();
 
-    if (process.env.FACEPLUSPLUS_API_KEY) {
+    if (facePlusAvailable) {
       isLive = await checkLivenessWithFacePlus(base64);
     } else {
       isLive = await checkLiveness(base64);
@@ -216,11 +221,11 @@ export const AttendanceMarker: React.FC<AttendanceMarkerProps> = ({
         }
       } catch (err) {
         console.error('Local identification error:', err);
-        if (process.env.FACEPLUSPLUS_API_KEY && userPhoto) {
+        if (facePlusAvailable && userPhoto) {
           isIdentified = await compareFaces(base64, userPhoto);
         }
       }
-    } else if (process.env.FACEPLUSPLUS_API_KEY && userPhoto) {
+    } else if (facePlusAvailable && userPhoto) {
       setMessage('Verifying Identity via Cloud...');
       isIdentified = await compareFaces(base64, userPhoto);
     }
