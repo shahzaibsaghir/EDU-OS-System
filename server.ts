@@ -414,7 +414,11 @@ async function startServer() {
   registerFacePlusRoutes(app);
 
   // Health check
-  app.get('/api/health', (_req: Request, res: Response) => {
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    const [platformTable, platformRoundTrip] = await Promise.all([
+      eduosRepository.checkPlatformAdminStateTable(),
+      eduosRepository.verifyPlatformAdminStateRoundTrip(),
+    ]);
     res.json({
       ok: true,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
@@ -423,6 +427,12 @@ async function startServer() {
       ),
       supabaseConfigured: eduosRepository.isSupabaseConfigured(),
       supabaseActive: eduosRepository.isSupabaseActive(),
+      supabaseProjectHost: platformTable.supabaseProjectHost,
+      platformStateTableReadable: platformTable.tableReadable,
+      platformStateWritable: platformRoundTrip.writable && platformRoundTrip.readable,
+      platformStateHasPrimaryRow: platformTable.hasPrimaryRow,
+      platformStateHasTotpKeyRow: platformTable.hasTotpKeyRow,
+      platformStateError: platformRoundTrip.error || platformTable.lastError,
       kbPostgresActive: knowledgeBaseRepository.isPostgresActive(),
       camerasPostgresActive: cameraRepository.isPostgresActive(),
     });

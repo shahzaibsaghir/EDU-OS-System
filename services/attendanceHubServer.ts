@@ -24,7 +24,7 @@ import {
 import {
   getPlatformGlobalSettings,
   StoredAttendanceToken,
-  verifyAttendanceHubBearerToken,
+  verifyAttendanceHubBearerTokenAsync,
 } from './platformAdminAuthServer';
 import { getActiveHolidayForDate } from '../utils/attendanceIntelligence';
 
@@ -32,7 +32,7 @@ interface HubAuthedRequest extends Request {
   hubToken?: StoredAttendanceToken;
 }
 
-function requireAttendanceHubAuth(req: HubAuthedRequest, res: Response, next: NextFunction) {
+async function requireAttendanceHubAuth(req: HubAuthedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   const rawToken =
     authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -41,7 +41,7 @@ function requireAttendanceHubAuth(req: HubAuthedRequest, res: Response, next: Ne
     return res.status(401).json({ error: 'Attendance Hub Bearer token is required.' });
   }
 
-  const check = verifyAttendanceHubBearerToken(rawToken);
+  const check = await verifyAttendanceHubBearerTokenAsync(rawToken);
   if (!check.valid || !check.record) {
     return res.status(401).json({ error: check.reason || 'Invalid Attendance Hub token.' });
   }

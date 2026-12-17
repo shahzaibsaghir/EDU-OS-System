@@ -1,6 +1,6 @@
 import { Express, NextFunction, Request, Response } from 'express';
 import { extractTenantSession } from './tenantAuthServer';
-import { verifyAttendanceHubBearerToken } from './platformAdminAuthServer';
+import { verifyAttendanceHubBearerTokenAsync } from './platformAdminAuthServer';
 
 const FACESET_OUTER_ID = 'orasoft_classroom_gallery';
 
@@ -15,7 +15,7 @@ function stripBase64Prefix(raw: string): string {
   return raw.includes(',') ? raw.split(',')[1] : raw;
 }
 
-function requireTenantOrHubAuth(req: Request, res: Response, next: NextFunction) {
+async function requireTenantOrHubAuth(req: Request, res: Response, next: NextFunction) {
   const tenant = extractTenantSession(req);
   if (tenant) return next();
 
@@ -23,7 +23,7 @@ function requireTenantOrHubAuth(req: Request, res: Response, next: NextFunction)
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const raw = authHeader.slice(7).trim();
     if (raw.startsWith('eduos_hub_')) {
-      const check = verifyAttendanceHubBearerToken(raw);
+      const check = await verifyAttendanceHubBearerTokenAsync(raw);
       if (check.valid) return next();
     }
   }

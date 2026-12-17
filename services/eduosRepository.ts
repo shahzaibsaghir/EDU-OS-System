@@ -352,6 +352,8 @@ class EduOSRepository {
   private store: EduOSStore = buildInitialSeedStore();
   private supabase: SupabaseClient | null = null;
   private supabaseReady = false;
+  private supabaseProjectHost: string | null = null;
+  private platformStateLastError: string | null = null;
   private initialized = false;
   private attendanceCameraColReady = false;
 
@@ -369,6 +371,14 @@ class EduOSRepository {
     return this.supabase;
   }
 
+  getSupabaseProjectHost(): string | null {
+    return this.supabaseProjectHost;
+  }
+
+  getPlatformStateLastError(): string | null {
+    return this.platformStateLastError;
+  }
+
   async init(dataDir: string): Promise<void> {
     if (this.initialized) return;
     this.dataDir = dataDir;
@@ -382,6 +392,11 @@ class EduOSRepository {
 
     if (url && serviceKey) {
       try {
+        try {
+          this.supabaseProjectHost = new URL(url).host;
+        } catch {
+          this.supabaseProjectHost = null;
+        }
         this.supabase = createClient(url, serviceKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
@@ -392,7 +407,9 @@ class EduOSRepository {
           await this.ensureEnterpriseDemoUniversitySeeded();
           await this.ensureEnterpriseDemoHubsSeeded();
           this.initialized = true;
-          console.log('EduOS Repository: Connected to Supabase PostgreSQL.');
+          console.log(
+            `EduOS Repository: Connected to Supabase PostgreSQL (${this.supabaseProjectHost || 'configured'}).`
+          );
           return;
         }
         // Try seeding Supabase if tables exist and institutions is empty
@@ -402,7 +419,9 @@ class EduOSRepository {
           await this.ensureEnterpriseDemoUniversitySeeded();
           await this.ensureEnterpriseDemoHubsSeeded();
           this.initialized = true;
-          console.log('EduOS Repository: Initialized & seeded Supabase PostgreSQL.');
+          console.log(
+            `EduOS Repository: Initialized & seeded Supabase PostgreSQL (${this.supabaseProjectHost || 'configured'}).`
+          );
           return;
         }
       } catch (err) {
@@ -1488,22 +1507,29 @@ class EduOSRepository {
     }
     this.persistChanges();
     if (this.supabaseReady && this.supabase) {
-      void this.supabase.from('attendance_hubs').upsert({
-        id: hub.id,
-        institution_id: hub.institutionId,
-        campus_id: hub.campusId,
-        token_id: hub.tokenId,
-        hub_name: hub.hubName,
-        device_serial: hub.deviceSerial,
-        location_name: hub.locationName,
-        checkpoint_type: hub.checkpointType,
-        firmware_version: hub.firmwareVersion || null,
-        status: hub.status,
-        registered_at: hub.registeredAt,
-        last_sync_at: hub.lastSyncAt || null,
-        last_scan_at: hub.lastScanAt || null,
-        total_scans_processed: hub.totalScansProcessed,
-      });
+      void this.supabase
+        .from('attendance_hubs')
+        .upsert({
+          id: hub.id,
+          institution_id: hub.institutionId,
+          campus_id: hub.campusId,
+          token_id: hub.tokenId,
+          hub_name: hub.hubName,
+          device_serial: hub.deviceSerial,
+          location_name: hub.locationName,
+          checkpoint_type: hub.checkpointType,
+          firmware_version: hub.firmwareVersion || null,
+          status: hub.status,
+          registered_at: hub.registeredAt,
+          last_sync_at: hub.lastSyncAt || null,
+          last_scan_at: hub.lastScanAt || null,
+          total_scans_processed: hub.totalScansProcessed,
+        })
+        .then(({ error }) => {
+          if (error) {
+            console.error('Supabase attendance_hubs upsert error:', error.message);
+          }
+        });
     }
     return hub;
   }
@@ -1541,7 +1567,14 @@ class EduOSRepository {
     this.store.platformAuditLogs = [entry, ...this.store.platformAuditLogs].slice(0, 500);
     this.persistChanges();
     if (this.supabaseReady && this.supabase) {
-      void this.supabase.from('platform_audit_logs').upsert(entry);
+      void this.supabase
+        .from('platform_audit_logs')
+        .upsert(entry)
+        .then(({ error }) => {
+          if (error) {
+            console.error('Supabase platform_audit_logs upsert error:', error.message);
+          }
+        });
     }
     return entry;
   }
@@ -1715,6 +1748,9 @@ class EduOSRepository {
   // ==================== PLATFORM ADMIN STATE PERSISTENCE BRIDGE ====================
 
   async loadPlatformAdminState<T>(fallbackFilePath: string): Promise<T | null> {
+    this.platformStateLastError = null;
+    let supabaseRowMissing = false;
+
     if (this.supabaseReady && this.supabase) {
       try {
         const { data, error } = await this.supabase
@@ -1722,24 +1758,72 @@ class EduOSRepository {
           .select('data')
           .eq('id', 'primary')
           .maybeSingle();
-        if (!error && data?.data) {
+        if (error) {
+          this.platformStateLastError = error.message;
+          console.error(
+            'Supabase loadPlatformAdminState error:',
+            error.message,
+            error.code ? `(code ${error.code})` : ''
+          );
+        } else if (data?.data) {
           return data.data as T;
+        } else {
+          supabaseRowMissing = true;
         }
-      } catch {
-        // Fallback to local file below
+      } catch (err: any) {
+        this.platformStateLastError = err?.message || 'Unknown Supabase read error';
+        console.error('Supabase loadPlatformAdminState exception:', this.platformStateLastError);
       }
     }
+
     if (fs.existsSync(fallbackFilePath)) {
       try {
-        return JSON.parse(fs.readFileSync(fallbackFilePath, 'utf8')) as T;
-      } catch {
+        const localState = JSON.parse(fs.readFileSync(fallbackFilePath, 'utf8')) as T;
+        if (this.supabaseReady && this.supabase && supabaseRowMissing && localState) {
+          try {
+            await this.savePlatformAdminState(localState, fallbackFilePath);
+            console.log(
+              'EduOS Repository: Migrated local platform_admin.json into Supabase platform_admin_state.'
+            );
+          } catch (migErr: any) {
+            console.error(
+              'EduOS Repository: Failed to migrate local platform_admin.json to Supabase:',
+              migErr?.message || migErr
+            );
+          }
+        }
+        return localState;
+      } catch (err: any) {
+        console.error('Failed to parse local platform_admin.json:', err?.message || err);
         return null;
       }
     }
+
     return null;
   }
 
-  savePlatformAdminState(state: unknown, fallbackFilePath: string): void {
+  async savePlatformAdminState(state: unknown, fallbackFilePath: string): Promise<void> {
+    if (this.supabaseReady && this.supabase) {
+      const { error } = await this.supabase.from('platform_admin_state').upsert(
+        {
+          id: 'primary',
+          data: state,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+      if (error) {
+        this.platformStateLastError = error.message;
+        console.error(
+          'Supabase savePlatformAdminState FAILED:',
+          error.message,
+          error.code ? `(code ${error.code})` : ''
+        );
+        throw new Error(`Failed to persist Platform Admin state to Supabase: ${error.message}`);
+      }
+      this.platformStateLastError = null;
+    }
+
     try {
       const tmp = `${fallbackFilePath}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(state, null, 2), {
@@ -1747,16 +1831,214 @@ class EduOSRepository {
         mode: 0o600,
       });
       fs.renameSync(tmp, fallbackFilePath);
-    } catch (err) {
-      console.error('Failed to write platform_admin.json:', err);
+    } catch (err: any) {
+      console.error('Failed to write local platform_admin.json:', err);
+      if (!this.supabaseReady) {
+        throw new Error(`Failed to persist local Platform Admin state: ${err?.message || err}`);
+      }
+    }
+  }
+
+  async loadPlatformTotpKey(fallbackKeyPath: string): Promise<string | null> {
+    let supabaseKeyMissing = false;
+
+    if (this.supabaseReady && this.supabase) {
+      try {
+        const { data, error } = await this.supabase
+          .from('platform_admin_state')
+          .select('data')
+          .eq('id', 'totp_key')
+          .maybeSingle();
+        if (error) {
+          this.platformStateLastError = error.message;
+          console.error('Supabase loadPlatformTotpKey error:', error.message);
+        } else if (
+          data?.data &&
+          typeof (data.data as any).keyHex === 'string' &&
+          /^[0-9a-f]{64}$/i.test((data.data as any).keyHex.trim())
+        ) {
+          const hex = (data.data as any).keyHex.trim();
+          try {
+            if (!fs.existsSync(fallbackKeyPath)) {
+              fs.writeFileSync(fallbackKeyPath, hex, { encoding: 'utf8', mode: 0o600 });
+            }
+          } catch {
+            // Non-fatal local cache sync
+          }
+          return hex;
+        } else {
+          supabaseKeyMissing = true;
+        }
+      } catch (err: any) {
+        console.error('Supabase loadPlatformTotpKey exception:', err?.message || err);
+      }
+    }
+
+    if (fs.existsSync(fallbackKeyPath)) {
+      try {
+        const hex = fs.readFileSync(fallbackKeyPath, 'utf8').trim();
+        if (/^[0-9a-f]{64}$/i.test(hex)) {
+          if (this.supabaseReady && this.supabase && supabaseKeyMissing) {
+            try {
+              await this.savePlatformTotpKey(hex, fallbackKeyPath);
+              console.log(
+                'EduOS Repository: Migrated local TOTP encryption key into Supabase platform_admin_state.'
+              );
+            } catch (migErr: any) {
+              console.error(
+                'EduOS Repository: Failed to migrate TOTP encryption key to Supabase:',
+                migErr?.message || migErr
+              );
+            }
+          }
+          return hex;
+        }
+      } catch (err: any) {
+        console.error('Failed to read local .platform_totp.key:', err?.message || err);
+      }
+    }
+
+    return null;
+  }
+
+  async savePlatformTotpKey(keyHex: string, fallbackKeyPath: string): Promise<void> {
+    const cleanHex = keyHex.trim();
+    if (!/^[0-9a-f]{64}$/i.test(cleanHex)) {
+      throw new Error('Invalid TOTP encryption key format.');
     }
 
     if (this.supabaseReady && this.supabase) {
-      void this.supabase.from('platform_admin_state').upsert({
-        id: 'primary',
-        data: state,
-        updated_at: new Date().toISOString(),
-      });
+      const { error } = await this.supabase.from('platform_admin_state').upsert(
+        {
+          id: 'totp_key',
+          data: { keyHex: cleanHex, updatedAt: new Date().toISOString() },
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+      if (error) {
+        this.platformStateLastError = error.message;
+        console.error('Supabase savePlatformTotpKey FAILED:', error.message);
+        throw new Error(`Failed to persist TOTP encryption key to Supabase: ${error.message}`);
+      }
+      this.platformStateLastError = null;
+    }
+
+    try {
+      fs.writeFileSync(fallbackKeyPath, cleanHex, { encoding: 'utf8', mode: 0o600 });
+    } catch (err: any) {
+      console.error('Failed to write local .platform_totp.key:', err);
+      if (!this.supabaseReady) {
+        throw new Error(`Failed to persist local TOTP encryption key: ${err?.message || err}`);
+      }
+    }
+  }
+
+  async checkPlatformAdminStateTable(): Promise<{
+    supabaseActive: boolean;
+    supabaseProjectHost: string | null;
+    tableReadable: boolean;
+    hasPrimaryRow: boolean;
+    hasTotpKeyRow: boolean;
+    rowCount: number;
+    lastError: string | null;
+  }> {
+    if (!this.supabaseReady || !this.supabase) {
+      return {
+        supabaseActive: false,
+        supabaseProjectHost: this.supabaseProjectHost,
+        tableReadable: false,
+        hasPrimaryRow: false,
+        hasTotpKeyRow: false,
+        rowCount: 0,
+        lastError: this.platformStateLastError,
+      };
+    }
+
+    try {
+      const { data, error } = await this.supabase
+        .from('platform_admin_state')
+        .select('id, updated_at');
+      if (error) {
+        this.platformStateLastError = error.message;
+        return {
+          supabaseActive: true,
+          supabaseProjectHost: this.supabaseProjectHost,
+          tableReadable: false,
+          hasPrimaryRow: false,
+          hasTotpKeyRow: false,
+          rowCount: 0,
+          lastError: error.message,
+        };
+      }
+      const rows = data || [];
+      return {
+        supabaseActive: true,
+        supabaseProjectHost: this.supabaseProjectHost,
+        tableReadable: true,
+        hasPrimaryRow: rows.some((r: any) => r.id === 'primary'),
+        hasTotpKeyRow: rows.some((r: any) => r.id === 'totp_key'),
+        rowCount: rows.length,
+        lastError: null,
+      };
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to query platform_admin_state';
+      this.platformStateLastError = msg;
+      return {
+        supabaseActive: true,
+        supabaseProjectHost: this.supabaseProjectHost,
+        tableReadable: false,
+        hasPrimaryRow: false,
+        hasTotpKeyRow: false,
+        rowCount: 0,
+        lastError: msg,
+      };
+    }
+  }
+
+  async verifyPlatformAdminStateRoundTrip(): Promise<{
+    writable: boolean;
+    readable: boolean;
+    error: string | null;
+  }> {
+    if (!this.supabaseReady || !this.supabase) {
+      return { writable: false, readable: false, error: 'Supabase not active' };
+    }
+    const probeId = '__probe_roundtrip__';
+    const probeStamp = new Date().toISOString();
+    try {
+      const { error: upsertErr } = await this.supabase.from('platform_admin_state').upsert(
+        {
+          id: probeId,
+          data: { probe: true, checkedAt: probeStamp },
+          updated_at: probeStamp,
+        },
+        { onConflict: 'id' }
+      );
+      if (upsertErr) {
+        this.platformStateLastError = upsertErr.message;
+        return { writable: false, readable: false, error: upsertErr.message };
+      }
+
+      const { data: readBack, error: readErr } = await this.supabase
+        .from('platform_admin_state')
+        .select('id, data')
+        .eq('id', probeId)
+        .maybeSingle();
+
+      await this.supabase.from('platform_admin_state').delete().eq('id', probeId);
+
+      if (readErr || !readBack || (readBack.data as any)?.checkedAt !== probeStamp) {
+        const msg = readErr?.message || 'Read-back mismatch on platform_admin_state';
+        this.platformStateLastError = msg;
+        return { writable: true, readable: false, error: msg };
+      }
+
+      return { writable: true, readable: true, error: null };
+    } catch (err: any) {
+      const msg = err?.message || 'Round-trip probe exception';
+      this.platformStateLastError = msg;
+      return { writable: false, readable: false, error: msg };
     }
   }
 }
