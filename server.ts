@@ -17,6 +17,7 @@ import {
 } from './services/knowledgeBaseRepository';
 import {
   extractPlatformAdminSession,
+  getPlatformTotpKeyDiagnostics,
   registerPlatformAdminRoutes,
 } from './services/platformAdminAuthServer';
 import {
@@ -27,6 +28,8 @@ import { registerAttendanceHubRoutes } from './services/attendanceHubServer';
 import { registerFacePlusRoutes } from './services/facePlusServer';
 import { cameraRepository } from './services/cameraRepository';
 import { registerCameraRoutes } from './services/cameraRoutesServer';
+import { academicRepository } from './services/academicRepository';
+import { registerAcademicRoutes } from './services/academicRoutesServer';
 import { buildEnterpriseDemoUniversity, DEMO_UNIV_ID } from './constants/enterpriseDemoUniversity';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -407,10 +410,12 @@ async function startServer() {
     DEMO_UNIV_ID,
     demoUnivBundle.knowledgeDocuments
   );
+  await academicRepository.init(DATA_DIR);
   await registerPlatformAdminRoutes(app, DATA_DIR);
   registerTenantAuthAndDataRoutes(app);
   registerAttendanceHubRoutes(app);
   registerCameraRoutes(app);
+  registerAcademicRoutes(app);
   registerFacePlusRoutes(app);
 
   // Health check
@@ -435,6 +440,9 @@ async function startServer() {
       platformStateError: platformRoundTrip.error || platformTable.lastError,
       kbPostgresActive: knowledgeBaseRepository.isPostgresActive(),
       camerasPostgresActive: cameraRepository.isPostgresActive(),
+      academicPostgresActive: academicRepository.isPostgresActive(),
+      academicStorageMode: academicRepository.getStorageMode(),
+      ...getPlatformTotpKeyDiagnostics(),
     });
   });
 

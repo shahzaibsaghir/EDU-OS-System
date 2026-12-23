@@ -60,10 +60,15 @@ import { AcademicCalendarHub } from '../workspace/AcademicCalendarHub';
 import { UniversityChatHub } from '../workspace/UniversityChatHub';
 import { TasksAndAssignmentsHub } from '../workspace/TasksAndAssignmentsHub';
 import { OnlineMeetHub } from '../workspace/OnlineMeetHub';
+import { StudentAcademicWorkspace, StudentAcademicView } from '../workspace/StudentAcademicWorkspace';
 
 export type StudentNavTab =
   | 'dashboard'
   | 'academic_command'
+  | 'my_semester'
+  | 'semester_results'
+  | 'failed_supplementary'
+  | 'academic_history'
   | 'attendance'
   | 'timetable'
   | 'courses'
@@ -117,7 +122,11 @@ const STUDENT_NAV: { id: StudentNavTab; label: string; icon: React.ReactNode }[]
   { id: 'courses', label: 'Courses', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
   { id: 'classroom_hub', label: 'Classroom Hub', icon: <GraduationCap className="w-4 h-4 shrink-0" /> },
   { id: 'online_meet', label: 'Online Meet', icon: <Video className="w-4 h-4 shrink-0" /> },
-  { id: 'results', label: 'Results', icon: <Award className="w-4 h-4 shrink-0" /> },
+  { id: 'my_semester', label: 'My Semester', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
+  { id: 'semester_results', label: 'Semester Results', icon: <Award className="w-4 h-4 shrink-0" /> },
+  { id: 'failed_supplementary', label: 'Failed & Supplementary', icon: <CalendarOff className="w-4 h-4 shrink-0" /> },
+  { id: 'academic_history', label: 'Academic History', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
+  { id: 'results', label: 'Quizzes & Certificates', icon: <Award className="w-4 h-4 shrink-0" /> },
   { id: 'assignments', label: 'Assignments', icon: <ClipboardList className="w-4 h-4 shrink-0" /> },
   { id: 'tasks_hub', label: 'Tasks & Deadlines', icon: <CheckSquare className="w-4 h-4 shrink-0" /> },
   { id: 'university_chat', label: 'University Chat', icon: <MessageSquare className="w-4 h-4 shrink-0" /> },
@@ -1386,6 +1395,14 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
               onAppendSyncLog={eduos.onAppendSyncLog}
               onWorkspaceConnected={eduos.onWorkspaceConnected}
               onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
+            />
+          )}
+
+          {['my_semester', 'semester_results', 'failed_supplementary', 'academic_history'].includes(
+            activeTab
+          ) && (
+            <StudentAcademicWorkspace
+              initialView={activeTab as StudentAcademicView}
             />
           )}
         </main>

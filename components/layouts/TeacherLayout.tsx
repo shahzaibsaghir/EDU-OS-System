@@ -54,6 +54,7 @@ import { TasksAndAssignmentsHub } from '../workspace/TasksAndAssignmentsHub';
 import { OnlineMeetHub } from '../workspace/OnlineMeetHub';
 import { AcademicCalendarHub } from '../workspace/AcademicCalendarHub';
 import { GoogleSheetsHub } from '../workspace/GoogleSheetsHub';
+import { TeacherMarksWorkspace } from '../workspace/TeacherMarksWorkspace';
 
 export type TeacherNavTab =
   | 'dashboard'
@@ -65,6 +66,7 @@ export type TeacherNavTab =
   | 'classroom_hub'
   | 'online_meet'
   | 'assignments'
+  | 'exam_marks'
   | 'tasks_hub'
   | 'university_chat'
   | 'academic_calendar'
@@ -113,6 +115,7 @@ const TEACHER_NAV: { id: TeacherNavTab; label: string; icon: React.ReactNode }[]
   { id: 'classroom_hub', label: 'Classroom Hub', icon: <GraduationCap className="w-4 h-4 shrink-0" /> },
   { id: 'online_meet', label: 'Google Meet', icon: <Video className="w-4 h-4 shrink-0" /> },
   { id: 'assignments', label: 'Assignments', icon: <ClipboardList className="w-4 h-4 shrink-0" /> },
+  { id: 'exam_marks', label: 'Exam Marks Entry', icon: <CheckSquare className="w-4 h-4 shrink-0" /> },
   { id: 'tasks_hub', label: 'Google Tasks', icon: <CheckSquare className="w-4 h-4 shrink-0" /> },
   { id: 'university_chat', label: 'University Chat', icon: <MessageSquare className="w-4 h-4 shrink-0" /> },
   { id: 'academic_calendar', label: 'Calendar', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
@@ -1525,6 +1528,8 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
             onWorkspaceDisconnected={eduos.onWorkspaceDisconnected}
           />
         )}
+
+        {activeTab === 'exam_marks' && <TeacherMarksWorkspace subjects={subjects} />}
       </main>
     </div>
   );

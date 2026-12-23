@@ -49,6 +49,8 @@ interface PlatformAdminStore {
   failedAttempts: PlatformFailedAttempt[];
   lockouts: Record<string, { failures: number; lockedUntil?: number }>;
   attendanceHubTokens: StoredAttendanceToken[];
+  consumedResetTokenHashes?: string[];
+  lastControlledTotpResetAt?: string;
 }
 
 interface ChallengePayload {
@@ -56,6 +58,24 @@ interface ChallengePayload {
   sid: string;
   stage: 'pin';
   ip: string;
+  exp: number;
+}
+
+interface ResetChallengePayload {
+  kind: 'totp_reset';
+  rid: string;
+  ip: string;
+  exp: number;
+}
+
+interface PendingControlledReset {
+  secretBase32: string;
+  encryptedPayload: EncryptedPayload;
+  useEnvKey: boolean;
+  stagedKeyHex?: string;
+  stagedKeyBuf: Buffer;
+  recoveryCodeHashes: StoredRecoveryCode[];
+  resetTokenHash?: string;
   exp: number;
 }
 
@@ -105,6 +125,47 @@ let activeKeyFilePath = path.join(process.cwd(), 'data', '.platform_totp.key');
 let cachedStore: PlatformAdminStore | null = null;
 let cachedTotpKeyHex: string | null = null;
 
+export class TotpDecryptionError extends Error {
+  readonly code: 'TOTP_KEY_MISSING' | 'TOTP_KEY_MISMATCH';
+
+  constructor(code: 'TOTP_KEY_MISSING' | 'TOTP_KEY_MISMATCH', message: string) {
+    super(message);
+    this.name = 'TotpDecryptionError';
+    this.code = code;
+  }
+}
+
+export interface PlatformTotpKeyDiagnostics {
+  totpEnvKeyConfigured: boolean;
+  totpKeyInStore: boolean;
+  totpEnrolled: boolean;
+  totpDecryptionHealthy: boolean | null;
+  totpKeySource: string | null;
+  totpDecryptionIssue: 'key_missing' | 'key_mismatch' | null;
+}
+
+let totpDiagnosticState: {
+  totpDecryptionHealthy: boolean | null;
+  totpKeySource: string | null;
+  totpDecryptionIssue: 'key_missing' | 'key_mismatch' | null;
+} = {
+  totpDecryptionHealthy: null,
+  totpKeySource: null,
+  totpDecryptionIssue: null,
+};
+
+export function getPlatformTotpKeyDiagnostics(): PlatformTotpKeyDiagnostics {
+  const store = cachedStore;
+  return {
+    totpEnvKeyConfigured: Boolean(process.env.PLATFORM_ADMIN_TOTP_ENCRYPTION_KEY?.trim()),
+    totpKeyInStore: Boolean(cachedTotpKeyHex && /^[0-9a-f]{64}$/i.test(cachedTotpKeyHex)),
+    totpEnrolled: Boolean(store?.encryptedTotpSecret),
+    totpDecryptionHealthy: totpDiagnosticState.totpDecryptionHealthy,
+    totpKeySource: totpDiagnosticState.totpKeySource,
+    totpDecryptionIssue: totpDiagnosticState.totpDecryptionIssue,
+  };
+}
+
 function cleanRevokedSessions() {
   const now = Date.now();
   for (const [jti, exp] of revokedSessionIds.entries()) {
@@ -127,7 +188,18 @@ function timingSafeTextEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
-function signToken(payload: ChallengePayload | SessionPayload): string {
+const pendingControlledResets = new Map<string, PendingControlledReset>();
+
+function cleanPendingControlledResets() {
+  const now = Date.now();
+  for (const [rid, entry] of pendingControlledResets.entries()) {
+    if (entry.exp <= now) pendingControlledResets.delete(rid);
+  }
+}
+
+function signToken(
+  payload: ChallengePayload | ResetChallengePayload | SessionPayload
+): string {
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
     .createHmac('sha256', SESSION_SIGNING_SECRET)
@@ -136,7 +208,7 @@ function signToken(payload: ChallengePayload | SessionPayload): string {
   return `${body}.${sig}`;
 }
 
-function verifyToken<T extends ChallengePayload | SessionPayload>(
+function verifyToken<T extends ChallengePayload | ResetChallengePayload | SessionPayload>(
   token: string,
   expectedKind: T['kind']
 ): T | null {
@@ -336,6 +408,13 @@ function normalizeStore(parsed?: Partial<PlatformAdminStore> | null): PlatformAd
     attendanceHubTokens: Array.isArray(parsed?.attendanceHubTokens)
       ? parsed!.attendanceHubTokens
       : [],
+    consumedResetTokenHashes: Array.isArray(parsed?.consumedResetTokenHashes)
+      ? parsed!.consumedResetTokenHashes
+      : undefined,
+    lastControlledTotpResetAt:
+      typeof parsed?.lastControlledTotpResetAt === 'string'
+        ? parsed.lastControlledTotpResetAt
+        : undefined,
   };
 }
 
@@ -369,8 +448,11 @@ async function loadFreshStore(): Promise<PlatformAdminStore> {
   return getStoreSync();
 }
 
-async function saveStore(store: PlatformAdminStore): Promise<void> {
-  await eduosRepository.savePlatformAdminState(store, activeStorePath);
+async function saveStore(
+  store: PlatformAdminStore,
+  options: { verifyReadBack?: boolean } = {}
+): Promise<void> {
+  await eduosRepository.savePlatformAdminState(store, activeStorePath, options);
   cachedStore = store;
 }
 
@@ -440,6 +522,9 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
     fs.mkdirSync(dataDir, { recursive: true });
   }
 
+  // Back up any local Platform Admin state or TOTP key files before reading or migrating
+  eduosRepository.backupLocalPlatformFiles(activeStorePath, activeKeyFilePath);
+
   const initialLoaded = await eduosRepository.loadPlatformAdminState<PlatformAdminStore>(activeStorePath);
   cachedStore = normalizeStore(initialLoaded);
   cachedTotpKeyHex = await eduosRepository.loadPlatformTotpKey(activeKeyFilePath);
@@ -460,10 +545,154 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
     console.log('Platform Admin Store: Running on local encrypted-permission JSON fallback.');
   }
 
-  async function ensureTotpEncryptionKey(): Promise<Buffer> {
-    const envKey = process.env.PLATFORM_ADMIN_TOTP_ENCRYPTION_KEY;
-    if (envKey && envKey.trim().length > 0) {
-      return crypto.createHash('sha256').update(envKey.trim()).digest();
+  type KeySource =
+    | 'env_sha256'
+    | 'env_raw_hex'
+    | 'memory'
+    | 'supabase_totp_key'
+    | 'local_key_file';
+
+  interface CandidateDecryptionKey {
+    source: KeySource;
+    keyHex?: string;
+    key: Buffer;
+  }
+
+  function tryAes256GcmDecrypt(payload: EncryptedPayload, key: Buffer): string | null {
+    if (!payload?.iv || !payload?.tag || !payload?.ciphertext) return null;
+    try {
+      const decipher = crypto.createDecipheriv(
+        'aes-256-gcm',
+        key,
+        Buffer.from(payload.iv, 'hex')
+      );
+      decipher.setAuthTag(Buffer.from(payload.tag, 'hex'));
+      const plain = Buffer.concat([
+        decipher.update(Buffer.from(payload.ciphertext, 'hex')),
+        decipher.final(),
+      ])
+        .toString('utf8')
+        .trim();
+      if (!/^[A-Z2-7]{8,}={0,6}$/i.test(plain)) {
+        return null;
+      }
+      return plain;
+    } catch {
+      return null;
+    }
+  }
+
+  async function collectCandidateDecryptionKeys(): Promise<{
+    candidates: CandidateDecryptionKey[];
+    supabaseHex: string | null;
+  }> {
+    const candidates: CandidateDecryptionKey[] = [];
+    const seenBuffers = new Set<string>();
+    const addCandidate = (candidate: CandidateDecryptionKey) => {
+      const bufId = candidate.key.toString('hex');
+      if (seenBuffers.has(bufId)) return;
+      seenBuffers.add(bufId);
+      candidates.push(candidate);
+    };
+
+    const envKey = process.env.PLATFORM_ADMIN_TOTP_ENCRYPTION_KEY?.trim();
+    if (envKey && envKey.length > 0) {
+      addCandidate({
+        source: 'env_sha256',
+        key: crypto.createHash('sha256').update(envKey).digest(),
+      });
+      if (/^[0-9a-f]{64}$/i.test(envKey)) {
+        addCandidate({
+          source: 'env_raw_hex',
+          key: Buffer.from(envKey, 'hex'),
+        });
+      }
+    }
+
+    if (cachedTotpKeyHex && /^[0-9a-f]{64}$/i.test(cachedTotpKeyHex)) {
+      addCandidate({
+        source: 'memory',
+        keyHex: cachedTotpKeyHex,
+        key: Buffer.from(cachedTotpKeyHex, 'hex'),
+      });
+    }
+
+    const supabaseHex = await eduosRepository.loadPlatformTotpKey(activeKeyFilePath);
+    if (supabaseHex && /^[0-9a-f]{64}$/i.test(supabaseHex)) {
+      if (!cachedTotpKeyHex) cachedTotpKeyHex = supabaseHex;
+      addCandidate({
+        source: 'supabase_totp_key',
+        keyHex: supabaseHex,
+        key: Buffer.from(supabaseHex, 'hex'),
+      });
+    }
+
+    const localHex = eduosRepository.readLocalPlatformTotpKey(activeKeyFilePath);
+    if (localHex && /^[0-9a-f]{64}$/i.test(localHex)) {
+      addCandidate({
+        source: 'local_key_file',
+        keyHex: localHex,
+        key: Buffer.from(localHex, 'hex'),
+      });
+    }
+
+    return { candidates, supabaseHex };
+  }
+
+  async function decryptTotpSecretWithRecovery(
+    payload: EncryptedPayload,
+    options: { allowHealLocalToSupabase?: boolean } = {}
+  ): Promise<{ secret: string; source: KeySource; key: Buffer }> {
+    const { candidates, supabaseHex } = await collectCandidateDecryptionKeys();
+    if (candidates.length === 0) {
+      throw new TotpDecryptionError(
+        'TOTP_KEY_MISSING',
+        'Stored authenticator encryption key is missing. Restore the original PLATFORM_ADMIN_TOTP_ENCRYPTION_KEY or .platform_totp.key without resetting enrollment.'
+      );
+    }
+
+    let supabaseKeyFailed = false;
+    for (const candidate of candidates) {
+      const decrypted = tryAes256GcmDecrypt(payload, candidate.key);
+      if (decrypted) {
+        if (candidate.keyHex) {
+          cachedTotpKeyHex = candidate.keyHex;
+          if (
+            options.allowHealLocalToSupabase &&
+            candidate.source === 'local_key_file' &&
+            eduosRepository.isSupabaseActive()
+          ) {
+            if (!supabaseHex) {
+              await eduosRepository.savePlatformTotpKey(candidate.keyHex, activeKeyFilePath, {
+                overwrite: false,
+              });
+            } else if (supabaseKeyFailed) {
+              await eduosRepository.savePlatformTotpKey(candidate.keyHex, activeKeyFilePath, {
+                overwrite: true,
+              });
+              console.log(
+                'Platform Admin TOTP: Synced verified local encryption key to Supabase after mismatch check.'
+              );
+            }
+          }
+        }
+        return { secret: decrypted, source: candidate.source, key: candidate.key };
+      }
+      if (candidate.source === 'supabase_totp_key') {
+        supabaseKeyFailed = true;
+      }
+    }
+
+    throw new TotpDecryptionError(
+      'TOTP_KEY_MISMATCH',
+      'Unable to decrypt stored authenticator secret: encryption key mismatch. Restore the original encryption key; existing enrollment has been preserved.'
+    );
+  }
+
+  async function getEncryptionKeyForWrite(store: PlatformAdminStore): Promise<Buffer> {
+    const envKey = process.env.PLATFORM_ADMIN_TOTP_ENCRYPTION_KEY?.trim();
+    if (envKey && envKey.length > 0) {
+      return crypto.createHash('sha256').update(envKey).digest();
     }
     if (cachedTotpKeyHex && /^[0-9a-f]{64}$/i.test(cachedTotpKeyHex)) {
       return Buffer.from(cachedTotpKeyHex, 'hex');
@@ -473,14 +702,32 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
       cachedTotpKeyHex = existingHex;
       return Buffer.from(existingHex, 'hex');
     }
+    const localHex = eduosRepository.readLocalPlatformTotpKey(activeKeyFilePath);
+    if (localHex && /^[0-9a-f]{64}$/i.test(localHex)) {
+      cachedTotpKeyHex = localHex;
+      return Buffer.from(localHex, 'hex');
+    }
+
+    // Never silently generate a replacement key when an encrypted authenticator secret already exists
+    if (store.encryptedTotpSecret || store.pendingEncryptedTotpSecret) {
+      throw new TotpDecryptionError(
+        'TOTP_KEY_MISSING',
+        'Stored authenticator encryption key is missing. Refusing to generate a replacement key while an encrypted authenticator secret exists.'
+      );
+    }
+
     const generated = crypto.randomBytes(32).toString('hex');
-    await eduosRepository.savePlatformTotpKey(generated, activeKeyFilePath);
+    await eduosRepository.savePlatformTotpKey(generated, activeKeyFilePath, { overwrite: false });
     cachedTotpKeyHex = generated;
     return Buffer.from(generated, 'hex');
   }
 
-  async function encryptTotpSecretAsync(secretBase32: string): Promise<EncryptedPayload> {
-    const key = await ensureTotpEncryptionKey();
+  async function encryptTotpSecretAsync(
+    secretBase32: string,
+    store: PlatformAdminStore,
+    explicitKey?: Buffer
+  ): Promise<EncryptedPayload> {
+    const key = explicitKey || (await getEncryptionKeyForWrite(store));
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
     const ciphertext = Buffer.concat([cipher.update(secretBase32, 'utf8'), cipher.final()]);
@@ -493,18 +740,40 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
   }
 
   async function decryptTotpSecretAsync(payload: EncryptedPayload): Promise<string> {
-    const key = await ensureTotpEncryptionKey();
-    const decipher = crypto.createDecipheriv(
-      'aes-256-gcm',
-      key,
-      Buffer.from(payload.iv, 'hex')
-    );
-    decipher.setAuthTag(Buffer.from(payload.tag, 'hex'));
-    const plain = Buffer.concat([
-      decipher.update(Buffer.from(payload.ciphertext, 'hex')),
-      decipher.final(),
-    ]);
-    return plain.toString('utf8');
+    const resolved = await decryptTotpSecretWithRecovery(payload, {
+      allowHealLocalToSupabase: true,
+    });
+    return resolved.secret;
+  }
+
+  if (cachedStore.encryptedTotpSecret) {
+    try {
+      const verified = await decryptTotpSecretWithRecovery(cachedStore.encryptedTotpSecret, {
+        allowHealLocalToSupabase: true,
+      });
+      totpDiagnosticState = {
+        totpDecryptionHealthy: true,
+        totpKeySource: verified.source,
+        totpDecryptionIssue: null,
+      };
+      console.log(
+        `Platform Admin TOTP: Enrolled secret decryption verified via ${verified.source}.`
+      );
+    } catch (err: any) {
+      const code = err instanceof TotpDecryptionError ? err.code : 'TOTP_KEY_MISMATCH';
+      totpDiagnosticState = {
+        totpDecryptionHealthy: false,
+        totpKeySource: null,
+        totpDecryptionIssue: code === 'TOTP_KEY_MISSING' ? 'key_missing' : 'key_mismatch',
+      };
+      console.error(`Platform Admin TOTP startup health check failed [${code}]: ${err?.message || err}`);
+    }
+  } else {
+    totpDiagnosticState = {
+      totpDecryptionHealthy: null,
+      totpKeySource: null,
+      totpDecryptionIssue: null,
+    };
   }
 
   function getEnvPin(): string {
@@ -564,7 +833,8 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
     store: PlatformAdminStore,
     req: Request,
     event: PlatformAuthAuditEntry['event'],
-    operator = 'Platform Admin'
+    operator = 'Platform Admin',
+    saveOptions: { verifyReadBack?: boolean } = {}
   ) {
     const entry: PlatformAuthAuditEntry = {
       id: `auth-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
@@ -575,7 +845,7 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
       timestamp: new Date().toISOString(),
     };
     store.loginAudits = [entry, ...store.loginAudits].slice(0, MAX_AUDIT_ROWS);
-    await saveStore(store);
+    await saveStore(store, saveOptions);
   }
 
   async function isIpLocked(store: PlatformAdminStore, ip: string): Promise<number> {
@@ -656,15 +926,40 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
     });
   }
 
+  function getConfiguredEnvResetTokenHash(store: PlatformAdminStore): string | null {
+    const raw = (process.env.PLATFORM_ADMIN_TOTP_RESET_TOKEN || '').trim();
+    if (raw.length < 16) return null;
+    const hash = crypto.createHash('sha256').update(raw).digest('hex');
+    if (
+      Array.isArray(store.consumedResetTokenHashes) &&
+      store.consumedResetTokenHashes.includes(hash)
+    ) {
+      return null;
+    }
+    return hash;
+  }
+
+  function isControlledRecoveryPermitted(store: PlatformAdminStore): boolean {
+    if (!store.encryptedTotpSecret) return false;
+    const diag = getPlatformTotpKeyDiagnostics();
+    if (diag.totpDecryptionHealthy === false) return true;
+    return getConfiguredEnvResetTokenHash(store) !== null;
+  }
+
   // 1. Public Status Probe (NO secrets, only setup/session status)
   app.get('/api/platform-admin/status', async (req: Request, res: Response) => {
     const store = await loadFreshStore();
     const extracted = extractAuthSession(req);
     const ip = getClientIp(req);
     const lockSeconds = await isIpLocked(store, ip);
+    const diag = getPlatformTotpKeyDiagnostics();
+    const controlledRecoveryAvailable = isControlledRecoveryPermitted(store);
     res.json({
       needsInitialSetup: !isCredentialReady(store),
       totpEnrolled: Boolean(store.encryptedTotpSecret),
+      totpDecryptionHealthy: diag.totpDecryptionHealthy,
+      totpDecryptionIssue: diag.totpDecryptionIssue,
+      controlledRecoveryAvailable,
       authenticated: Boolean(extracted),
       operator: extracted ? extracted.session.operator : undefined,
       lockedSeconds: lockSeconds,
@@ -733,11 +1028,39 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
       });
 
       if (store.encryptedTotpSecret) {
+        let diag = getPlatformTotpKeyDiagnostics();
+        if (diag.totpDecryptionHealthy === null) {
+          try {
+            const verified = await decryptTotpSecretWithRecovery(store.encryptedTotpSecret, {
+              allowHealLocalToSupabase: true,
+            });
+            totpDiagnosticState = {
+              totpDecryptionHealthy: true,
+              totpKeySource: verified.source,
+              totpDecryptionIssue: null,
+            };
+          } catch (err: any) {
+            const code = err instanceof TotpDecryptionError ? err.code : 'TOTP_KEY_MISMATCH';
+            totpDiagnosticState = {
+              totpDecryptionHealthy: false,
+              totpKeySource: null,
+              totpDecryptionIssue: code === 'TOTP_KEY_MISSING' ? 'key_missing' : 'key_mismatch',
+            };
+          }
+          diag = getPlatformTotpKeyDiagnostics();
+        }
+        const controlledRecoveryAvailable = isControlledRecoveryPermitted(store);
         return res.json({
           ok: true,
           challengeToken,
           totpSetupRequired: false,
           recoveryCodesRemaining: store.recoveryCodeHashes.filter((r) => !r.used).length,
+          totpDecryptionHealthy: diag.totpDecryptionHealthy,
+          totpDecryptionIssue: diag.totpDecryptionIssue,
+          controlledRecoveryAvailable,
+          resetTokenConfigured: controlledRecoveryAvailable
+            ? getConfiguredEnvResetTokenHash(store) !== null
+            : false,
         });
       }
 
@@ -756,7 +1079,7 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
         manualSecret = encodeBase32(crypto.randomBytes(20));
         const batch = generateRecoveryCodeBatch(5);
         const nextStore = cloneStore(store);
-        nextStore.pendingEncryptedTotpSecret = await encryptTotpSecretAsync(manualSecret);
+        nextStore.pendingEncryptedTotpSecret = await encryptTotpSecretAsync(manualSecret, store);
         nextStore.pendingRecoveryCodeHashes = batch.stored;
         nextStore.pendingRecoveryPlaintexts = batch.plaintexts;
         recoveryPlaintexts = batch.plaintexts;
@@ -785,6 +1108,7 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
       console.error('POST /api/platform-admin/auth/step-pin error:', err?.message || err);
       return res.status(500).json({
         error: err?.message || 'Failed to prepare Authenticator challenge.',
+        ...(err instanceof TotpDecryptionError ? { errorCode: err.code } : {}),
       });
     }
   });
@@ -865,10 +1189,32 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
       }
 
       let plainSecret: string;
+      let resolvedSource: KeySource;
       try {
-        plainSecret = await decryptTotpSecretAsync(encryptedTarget);
-      } catch {
-        return res.status(500).json({ error: 'Unable to decrypt stored authenticator secret.' });
+        const resolved = await decryptTotpSecretWithRecovery(encryptedTarget, {
+          allowHealLocalToSupabase: true,
+        });
+        plainSecret = resolved.secret;
+        resolvedSource = resolved.source;
+        totpDiagnosticState = {
+          totpDecryptionHealthy: true,
+          totpKeySource: resolvedSource,
+          totpDecryptionIssue: null,
+        };
+      } catch (err: any) {
+        const code = err instanceof TotpDecryptionError ? err.code : 'TOTP_KEY_MISMATCH';
+        totpDiagnosticState = {
+          totpDecryptionHealthy: false,
+          totpKeySource: null,
+          totpDecryptionIssue: code === 'TOTP_KEY_MISSING' ? 'key_missing' : 'key_mismatch',
+        };
+        return res.status(500).json({
+          error:
+            err instanceof TotpDecryptionError
+              ? err.message
+              : 'Unable to decrypt stored authenticator secret.',
+          errorCode: code,
+        });
       }
 
       const result = verifyTotpCode(plainSecret, code, store.lastUsedTotpStep);
@@ -924,6 +1270,300 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
       console.error('POST /api/platform-admin/auth/step-totp error:', err?.message || err);
       return res.status(500).json({
         error: err?.message || 'Failed to persist Authenticator login state.',
+        ...(err instanceof TotpDecryptionError ? { errorCode: err.code } : {}),
+      });
+    }
+  });
+
+  // 4B. Controlled One-Time Authenticator Reset (Requires PIN challenge + Second Owner Factor; NEVER PIN alone)
+  app.post('/api/platform-admin/auth/totp-recovery/begin', async (req: Request, res: Response) => {
+    try {
+      cleanPendingControlledResets();
+      const store = await loadFreshStore();
+      const ip = getClientIp(req);
+      const lockSec = await isIpLocked(store, ip);
+      if (lockSec > 0) {
+        return res.status(429).json({
+          error: `Too many failed verification attempts. Retry in ${Math.ceil(lockSec / 60)} minute(s).`,
+          lockedSeconds: lockSec,
+        });
+      }
+
+      const challenge = verifyToken<ChallengePayload>(req.body?.challengeToken, 'challenge');
+      if (!challenge || challenge.stage !== 'pin' || challenge.ip !== ip) {
+        return res.status(401).json({
+          error: 'Verify your Platform Access PIN at Step 1 before initiating Authenticator recovery.',
+        });
+      }
+
+      if (!isControlledRecoveryPermitted(store)) {
+        return res.status(403).json({
+          error:
+            'Controlled Authenticator recovery is disabled because your Authenticator enrollment is healthy.',
+        });
+      }
+
+      if (eduosRepository.isSupabaseConfigured()) {
+        const roundTrip = await eduosRepository.verifyPlatformAdminStateRoundTrip();
+        if (!eduosRepository.isSupabaseActive() || !roundTrip.writable || !roundTrip.readable) {
+          return res.status(503).json({
+            error:
+              'Supabase persistence verification failed before reset. Existing security records were not modified.',
+          });
+        }
+      }
+
+      const recoveryCode =
+        typeof req.body?.recoveryCode === 'string' ? req.body.recoveryCode.trim().toUpperCase() : '';
+      const recoveryToken =
+        typeof req.body?.recoveryToken === 'string' ? req.body.recoveryToken.trim() : '';
+
+      if (!recoveryCode && !recoveryToken) {
+        await recordFailure(
+          store,
+          req,
+          'RECOVERY',
+          'Rejected TOTP recovery attempt with PIN alone',
+          'Platform Admin'
+        );
+        return res.status(403).json({
+          error:
+            'Platform PIN alone is not sufficient authorization. Provide a Single-Use Recovery Code or Owner Recovery Authorization Token.',
+        });
+      }
+
+      let authorized = false;
+      let resetTokenHash: string | undefined;
+
+      if (recoveryToken) {
+        const envResetRaw = (process.env.PLATFORM_ADMIN_TOTP_RESET_TOKEN || '').trim();
+        const envResetHash = getConfiguredEnvResetTokenHash(store);
+        if (envResetRaw.length >= 16 && envResetHash && timingSafeTextEqual(recoveryToken, envResetRaw)) {
+          authorized = true;
+          resetTokenHash = envResetHash;
+        }
+      }
+
+      if (!authorized && recoveryCode) {
+        const matchedCode = store.recoveryCodeHashes.find(
+          (rc) => !rc.used && verifyPassword(recoveryCode, rc.hash)
+        );
+        if (matchedCode) {
+          authorized = true;
+        }
+      }
+
+      if (!authorized) {
+        await recordFailure(
+          store,
+          req,
+          'RECOVERY',
+          'Invalid or already-consumed owner TOTP reset proof',
+          'Platform Admin'
+        );
+        return res.status(403).json({
+          error: 'Invalid or already used owner recovery authorization.',
+        });
+      }
+
+      // Phase 1 Backup: Snapshot existing primary + totp_key records cleanly before staging
+      await eduosRepository.backupPlatformAdminState(
+        store,
+        activeStorePath,
+        activeKeyFilePath,
+        'controlled_totp_reset_begin'
+      );
+
+      // Stage new key + new TOTP secret + fresh recovery codes in memory ONLY (do NOT alter DB until 6-digit TOTP verifies)
+      const envEncKey = process.env.PLATFORM_ADMIN_TOTP_ENCRYPTION_KEY?.trim();
+      const useEnvKey = Boolean(envEncKey && envEncKey.length > 0);
+      const stagedKeyHex = useEnvKey ? undefined : crypto.randomBytes(32).toString('hex');
+      const stagedKeyBuf = useEnvKey
+        ? crypto.createHash('sha256').update(envEncKey!).digest()
+        : Buffer.from(stagedKeyHex!, 'hex');
+
+      const nextSecret = encodeBase32(crypto.randomBytes(20));
+      const encryptedPayload = await encryptTotpSecretAsync(nextSecret, store, stagedKeyBuf);
+      const batch = generateRecoveryCodeBatch(5);
+
+      const rid = crypto.randomBytes(16).toString('hex');
+      const exp = Date.now() + 10 * 60 * 1000;
+      pendingControlledResets.set(rid, {
+        secretBase32: nextSecret,
+        encryptedPayload,
+        useEnvKey,
+        stagedKeyHex,
+        stagedKeyBuf,
+        recoveryCodeHashes: batch.stored,
+        resetTokenHash,
+        exp,
+      });
+
+      const resetChallengeToken = signToken({
+        kind: 'totp_reset',
+        rid,
+        ip,
+        exp,
+      });
+
+      const accountLabel = 'EduOS:PlatformAdmin';
+      const otpauthUri = `otpauth://totp/${encodeURIComponent(accountLabel)}?secret=${nextSecret}&issuer=EduOS&algorithm=SHA1&digits=6&period=30`;
+      const qrCodeDataUrl = await QRCode.toDataURL(otpauthUri, {
+        width: 240,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#0B2239', light: '#FFFFFF' },
+      });
+
+      return res.json({
+        ok: true,
+        resetChallengeToken,
+        qrCodeDataUrl,
+        manualSecret: nextSecret,
+        recoveryCodes: batch.plaintexts,
+        backupCreated: true,
+      });
+    } catch (err: any) {
+      console.error('POST /api/platform-admin/auth/totp-recovery/begin error:', err?.message || err);
+      return res.status(500).json({
+        error: err?.message || 'Failed to prepare controlled Authenticator reset.',
+      });
+    }
+  });
+
+  app.post('/api/platform-admin/auth/totp-recovery/commit', async (req: Request, res: Response) => {
+    try {
+      cleanPendingControlledResets();
+      const store = await loadFreshStore();
+      const ip = getClientIp(req);
+      const lockSec = await isIpLocked(store, ip);
+      if (lockSec > 0) {
+        return res.status(429).json({
+          error: `Too many failed verification attempts. Retry in ${Math.ceil(lockSec / 60)} minute(s).`,
+          lockedSeconds: lockSec,
+        });
+      }
+
+      const challenge = verifyToken<ChallengePayload>(req.body?.challengeToken, 'challenge');
+      const resetChallenge = verifyToken<ResetChallengePayload>(
+        req.body?.resetChallengeToken,
+        'totp_reset'
+      );
+      if (
+        !challenge ||
+        challenge.stage !== 'pin' ||
+        challenge.ip !== ip ||
+        !resetChallenge ||
+        resetChallenge.ip !== ip
+      ) {
+        return res.status(401).json({
+          error: 'Recovery verification session expired. Existing security records were preserved.',
+        });
+      }
+
+      const staged = pendingControlledResets.get(resetChallenge.rid);
+      if (!staged || staged.exp <= Date.now()) {
+        pendingControlledResets.delete(resetChallenge.rid);
+        return res.status(401).json({
+          error: 'Recovery enrollment timed out. Existing security records were preserved.',
+        });
+      }
+
+      const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+      const verified = verifyTotpCode(staged.secretBase32, code);
+      if (!verified.valid) {
+        await recordFailure(
+          store,
+          req,
+          'TOTP',
+          'Invalid 6-digit verification code during controlled TOTP reset',
+          'Platform Admin'
+        );
+        return res.status(401).json({
+          error:
+            'Invalid 6-digit Authenticator code. Scan the new QR code and enter the current 6-digit code. Existing security records remain unchanged.',
+        });
+      }
+
+      // Sanity-check staged ciphertext decryption before committing anything
+      const sanityPlain = tryAes256GcmDecrypt(staged.encryptedPayload, staged.stagedKeyBuf);
+      if (!sanityPlain || sanityPlain !== staged.secretBase32) {
+        throw new Error('Staged TOTP encryption round-trip failed before commit.');
+      }
+
+      if (eduosRepository.isSupabaseConfigured()) {
+        const roundTrip = await eduosRepository.verifyPlatformAdminStateRoundTrip();
+        if (!eduosRepository.isSupabaseActive() || !roundTrip.writable || !roundTrip.readable) {
+          return res.status(503).json({
+            error:
+              'Supabase persistence check failed before committing new Authenticator. Existing security records were preserved.',
+          });
+        }
+      }
+
+      // Final pre-commit backup, key replacement, and verified primary state update
+      await eduosRepository.backupPlatformAdminState(
+        store,
+        activeStorePath,
+        activeKeyFilePath,
+        'controlled_totp_reset_commit'
+      );
+
+      await eduosRepository.replacePlatformTotpKeyOnReset(
+        staged.useEnvKey ? null : staged.stagedKeyHex!,
+        activeKeyFilePath
+      );
+      cachedTotpKeyHex = staged.useEnvKey ? null : staged.stagedKeyHex || null;
+
+      const nextStore = cloneStore(store);
+      nextStore.encryptedTotpSecret = staged.encryptedPayload;
+      delete nextStore.pendingEncryptedTotpSecret;
+      delete nextStore.pendingRecoveryCodeHashes;
+      delete nextStore.pendingRecoveryPlaintexts;
+      nextStore.recoveryCodeHashes = staged.recoveryCodeHashes;
+      nextStore.totpEnrolledAt = new Date().toISOString();
+      nextStore.lastUsedTotpStep = verified.matchedStep;
+      nextStore.lastControlledTotpResetAt = new Date().toISOString();
+      if (staged.resetTokenHash) {
+        nextStore.consumedResetTokenHashes = Array.from(
+          new Set([...(nextStore.consumedResetTokenHashes || []), staged.resetTokenHash])
+        ).slice(-20);
+      }
+      delete nextStore.lockouts[ip];
+
+      await recordAudit(nextStore, req, 'TOTP_RESET', 'Platform Admin', { verifyReadBack: true });
+
+      totpDiagnosticState = {
+        totpDecryptionHealthy: true,
+        totpKeySource: staged.useEnvKey
+          ? 'env_sha256'
+          : eduosRepository.isSupabaseActive()
+          ? 'supabase_totp_key'
+          : 'local_key_file',
+        totpDecryptionIssue: null,
+      };
+      pendingControlledResets.delete(resetChallenge.rid);
+
+      const sessionToken = signToken({
+        kind: 'session',
+        jti: crypto.randomBytes(16).toString('hex'),
+        operator: 'Platform Admin',
+        role: 'platform_admin',
+        exp: Date.now() + SESSION_TTL_MS,
+      });
+
+      setSessionCookie(res, sessionToken);
+      return res.json({
+        ok: true,
+        authenticated: true,
+        token: sessionToken,
+        totpEnrolledAt: nextStore.totpEnrolledAt,
+        admin: { username: 'Platform Admin' },
+      });
+    } catch (err: any) {
+      console.error('POST /api/platform-admin/auth/totp-recovery/commit error:', err?.message || err);
+      return res.status(500).json({
+        error: err?.message || 'Failed to commit new Authenticator enrollment.',
       });
     }
   });
@@ -998,7 +1638,9 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
           supabaseProjectHost: tableCheck.supabaseProjectHost,
           platformStateTableReadable: tableCheck.tableReadable,
           platformStateHasPrimaryRow: tableCheck.hasPrimaryRow,
+          platformStateHasTotpKeyRow: tableCheck.hasTotpKeyRow,
           platformStateError: tableCheck.lastError,
+          ...getPlatformTotpKeyDiagnostics(),
         },
       });
     }
@@ -1132,6 +1774,7 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
         console.error('POST /api/platform-admin/security/regenerate-recovery-codes error:', err?.message || err);
         return res.status(500).json({
           error: err?.message || 'Failed to persist regenerated recovery codes to database.',
+          ...(err instanceof TotpDecryptionError ? { errorCode: err.code } : {}),
         });
       }
     }
@@ -1168,9 +1811,13 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
         const store = await loadFreshStore();
         const currentCode = typeof req.body?.currentCode === 'string' ? req.body.currentCode.trim() : '';
         const nextStore = cloneStore(store);
+        let workingKey: Buffer | undefined;
         if (nextStore.encryptedTotpSecret) {
-          const currentPlain = await decryptTotpSecretAsync(nextStore.encryptedTotpSecret);
-          const verified = verifyTotpCode(currentPlain, currentCode, nextStore.lastUsedTotpStep);
+          const resolved = await decryptTotpSecretWithRecovery(nextStore.encryptedTotpSecret, {
+            allowHealLocalToSupabase: true,
+          });
+          workingKey = resolved.key;
+          const verified = verifyTotpCode(resolved.secret, currentCode, nextStore.lastUsedTotpStep);
           if (!verified.valid) {
             return res.status(401).json({
               error: 'Enter your current valid 6-digit Authenticator code to rotate the secret.',
@@ -1180,7 +1827,11 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
         }
 
         const nextSecret = encodeBase32(crypto.randomBytes(20));
-        nextStore.pendingEncryptedTotpSecret = await encryptTotpSecretAsync(nextSecret);
+        nextStore.pendingEncryptedTotpSecret = await encryptTotpSecretAsync(
+          nextSecret,
+          store,
+          workingKey
+        );
         await saveStore(nextStore);
 
         const accountLabel = 'EduOS:PlatformAdmin';
@@ -1201,6 +1852,7 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
         console.error('POST /api/platform-admin/security/rotate-totp error:', err?.message || err);
         return res.status(500).json({
           error: err?.message || 'Failed to persist pending TOTP rotation to database.',
+          ...(err instanceof TotpDecryptionError ? { errorCode: err.code } : {}),
         });
       }
     }
@@ -1216,8 +1868,10 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
           return res.status(400).json({ error: 'No pending TOTP rotation found.' });
         }
         const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-        const pendingPlain = await decryptTotpSecretAsync(store.pendingEncryptedTotpSecret);
-        const verified = verifyTotpCode(pendingPlain, code);
+        const resolved = await decryptTotpSecretWithRecovery(store.pendingEncryptedTotpSecret, {
+          allowHealLocalToSupabase: true,
+        });
+        const verified = verifyTotpCode(resolved.secret, code);
         if (!verified.valid) {
           return res.status(401).json({ error: 'Invalid 6-digit verification code from new device.' });
         }
@@ -1227,11 +1881,17 @@ export async function registerPlatformAdminRoutes(app: Express, dataDir: string)
         nextStore.totpEnrolledAt = new Date().toISOString();
         nextStore.lastUsedTotpStep = verified.matchedStep;
         await recordAudit(nextStore, req, 'TOTP_RESET', req.platformAdmin!.operator);
+        totpDiagnosticState = {
+          totpDecryptionHealthy: true,
+          totpKeySource: resolved.source,
+          totpDecryptionIssue: null,
+        };
         return res.json({ ok: true, totpEnrolledAt: nextStore.totpEnrolledAt });
       } catch (err: any) {
         console.error('POST /api/platform-admin/security/confirm-totp error:', err?.message || err);
         return res.status(500).json({
           error: err?.message || 'Failed to persist new TOTP enrollment to database.',
+          ...(err instanceof TotpDecryptionError ? { errorCode: err.code } : {}),
         });
       }
     }

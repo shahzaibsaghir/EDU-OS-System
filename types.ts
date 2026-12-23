@@ -912,3 +912,300 @@ export interface ClassroomGradeEntry {
   gradedAt: string;
 }
 
+// --- SEMESTER, EXAMINATION & ACADEMIC PROGRESSION MANAGEMENT ---
+
+export type AcademicYearStatus = 'planned' | 'active' | 'closed';
+
+export type SemesterTermType = 'fall' | 'spring' | 'summer';
+
+export type SemesterStatus =
+  | 'draft'
+  | 'enrollment_open'
+  | 'active'
+  | 'exam_period'
+  | 'grading'
+  | 'completed'
+  | 'archived';
+
+export type EnrollmentType = 'regular' | 'repeat' | 'supplementary';
+
+export type EnrollmentStatus = 'enrolled' | 'dropped' | 'completed' | 'failed';
+
+export type AcademicExamType = 'midterm' | 'final' | 'practical' | 'supplementary';
+
+export type ExaminationStatus =
+  | 'scheduled'
+  | 'marks_entry'
+  | 'submitted'
+  | 'approved'
+  | 'published';
+
+export type MarkStatus = 'draft' | 'submitted' | 'approved' | 'published' | 'rejected';
+
+export type SupplementaryStatus =
+  | 'eligible'
+  | 'registered'
+  | 'scheduled'
+  | 'passed'
+  | 'failed'
+  | 'waived';
+
+export type PromotionEligibility = 'eligible' | 'conditional' | 'not_eligible';
+
+export type ProgressionDecisionType =
+  | 'pending'
+  | 'promoted'
+  | 'conditional_promoted'
+  | 'retained'
+  | 'probation';
+
+export interface GradingScaleBand {
+  grade: string;
+  minPercentage: number;
+  maxPercentage: number;
+  gradePoints: number;
+  isPass: boolean;
+  remarks: string;
+}
+
+export interface GradingPolicy {
+  id: string;
+  institutionId: string;
+  name: string;
+  isDefault: boolean;
+  scaleMax: number;
+  passPercentage: number;
+  minGpaForPromotion: number;
+  maxFailedSubjectsForConditionalPromotion: number;
+  maxPendingSupplementaryForPromotion: number;
+  allowRepeatForImprovement: boolean;
+  bands: GradingScaleBand[];
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface AcademicYear {
+  id: string;
+  institutionId: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  status: AcademicYearStatus;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface Semester {
+  id: string;
+  institutionId: string;
+  academicYearId: string;
+  name: string;
+  sequenceNumber: number;
+  termType: SemesterTermType;
+  startDate: string;
+  endDate: string;
+  addDropDeadline?: string;
+  examStartDate?: string;
+  examEndDate?: string;
+  gradingPolicyId?: string;
+  status: SemesterStatus;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface SemesterCourseOffering {
+  id: string;
+  institutionId: string;
+  semesterId: string;
+  courseId: string;
+  subjectId: string;
+  teacherId?: string;
+  creditHours: number;
+  section: string;
+  isRepeatOffering: boolean;
+  maxMarks: number;
+  midtermWeightPct: number;
+  finalWeightPct: number;
+  practicalWeightPct: number;
+  createdAt: string;
+}
+
+export interface SemesterEnrollment {
+  id: string;
+  institutionId: string;
+  semesterId: string;
+  studentId: string;
+  courseId: string;
+  offeringId: string;
+  subjectId: string;
+  creditHours: number;
+  enrollmentType: EnrollmentType;
+  status: EnrollmentStatus;
+  enrolledAt: string;
+}
+
+export interface Examination {
+  id: string;
+  institutionId: string;
+  semesterId: string;
+  offeringId: string;
+  courseId: string;
+  subjectId: string;
+  title: string;
+  examType: AcademicExamType;
+  examDate: string;
+  startTime?: string;
+  endTime?: string;
+  room?: string;
+  totalMarks: number;
+  passingMarks: number;
+  weightPercentage: number;
+  status: ExaminationStatus;
+  createdBy: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  publishedBy?: string;
+  publishedAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ExamMark {
+  id: string;
+  institutionId: string;
+  examinationId: string;
+  semesterId: string;
+  offeringId: string;
+  courseId: string;
+  subjectId: string;
+  studentId: string;
+  marksObtained: number;
+  totalMarks: number;
+  isAbsent: boolean;
+  attemptType: EnrollmentType;
+  remarks?: string;
+  status: MarkStatus;
+  rejectionReason?: string;
+  enteredBy: string;
+  enteredAt: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  publishedAt?: string;
+  updatedAt?: string;
+}
+
+export interface SupplementaryRegistration {
+  id: string;
+  institutionId: string;
+  studentId: string;
+  courseId: string;
+  subjectId: string;
+  originalSemesterId: string;
+  targetSemesterId?: string;
+  originalMarkId?: string;
+  attemptNumber: number;
+  status: SupplementaryStatus;
+  supplementaryScore?: number;
+  totalMarks?: number;
+  resolvedAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ProgressionDecision {
+  id: string;
+  institutionId: string;
+  studentId: string;
+  fromSemesterId: string;
+  toSemesterId?: string;
+  policyId?: string;
+  gpa: number;
+  cgpa: number;
+  earnedCreditHours: number;
+  attemptedCreditHours: number;
+  passedSubjectsCount: number;
+  failedSubjectsCount: number;
+  pendingSupplementaryCount: number;
+  policyEligibility: PromotionEligibility;
+  policyReasons: string[];
+  decision: ProgressionDecisionType;
+  decidedBy?: string;
+  decidedAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface SubjectResultBreakdown {
+  semesterId: string;
+  semesterName: string;
+  offeringId: string;
+  courseId: string;
+  courseTitle: string;
+  subjectId: string;
+  subjectCode: string;
+  subjectTitle: string;
+  creditHours: number;
+  enrollmentType: EnrollmentType;
+  midtermObtained?: number;
+  midtermTotal?: number;
+  finalObtained?: number;
+  finalTotal?: number;
+  practicalObtained?: number;
+  practicalTotal?: number;
+  supplementaryObtained?: number;
+  supplementaryTotal?: number;
+  percentage: number;
+  letterGrade: string;
+  gradePoints: number;
+  qualityPoints: number;
+  isPass: boolean;
+  hasPublishedResult: boolean;
+  status: 'passed' | 'failed' | 'supplementary_pending' | 'pending' | 'repeat_passed';
+  remarks?: string;
+}
+
+export interface StudentSemesterSummary {
+  semesterId: string;
+  semesterName: string;
+  termType: SemesterTermType;
+  academicYearId: string;
+  startDate: string;
+  endDate: string;
+  semesterStatus: SemesterStatus;
+  gpa: number;
+  attemptedCreditHours: number;
+  earnedCreditHours: number;
+  passedSubjectsCount: number;
+  failedSubjectsCount: number;
+  pendingSubjectsCount: number;
+  pendingSupplementaryCount: number;
+  subjects: SubjectResultBreakdown[];
+  decision?: ProgressionDecision;
+}
+
+export interface StudentProgressionSummary {
+  studentId: string;
+  studentName: string;
+  rollNo?: string;
+  courseId?: string;
+  courseTitle?: string;
+  currentSemesterLabel?: string;
+  policyName: string;
+  cgpa: number;
+  totalAttemptedCredits: number;
+  totalEarnedCredits: number;
+  passedSubjects: SubjectResultBreakdown[];
+  failedSubjects: SubjectResultBreakdown[];
+  pendingSupplementary: SupplementaryRegistration[];
+  repeatEnrollments: SemesterEnrollment[];
+  promotionEligibility: PromotionEligibility;
+  eligibilityReasons: string[];
+  latestSemesterId?: string;
+  latestSemesterGpa: number;
+  semesterHistory: StudentSemesterSummary[];
+  decisions: ProgressionDecision[];
+}
+
+

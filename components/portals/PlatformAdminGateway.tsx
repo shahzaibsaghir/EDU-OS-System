@@ -57,6 +57,17 @@ export const PlatformAdminGateway: React.FC<PlatformAdminGatewayProps> = ({
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
 
+  // Controlled Authenticator Reset (shown only when existing TOTP secret fails decryption)
+  const [controlledRecoveryAvailable, setControlledRecoveryAvailable] = useState(false);
+  const [resetTokenConfigured, setResetTokenConfigured] = useState(false);
+  const [totpBrokenDetected, setTotpBrokenDetected] = useState(false);
+  const [recoveryResetStage, setRecoveryResetStage] = useState<'none' | 'authorize' | 'enroll'>('none');
+  const [resetProofType, setResetProofType] = useState<'recovery_code' | 'reset_token'>('recovery_code');
+  const [resetProofCode, setResetProofCode] = useState('');
+  const [resetProofToken, setResetProofToken] = useState('');
+  const [resetChallengeToken, setResetChallengeToken] = useState('');
+  const [resetVerifyCode, setResetVerifyCode] = useState('');
+
   useEffect(() => {
     let cancelled = false;
     fetch('/api/platform-admin/status', { credentials: 'include' })
@@ -102,6 +113,14 @@ export const PlatformAdminGateway: React.FC<PlatformAdminGatewayProps> = ({
     setManualSecret(null);
     setEnrollmentRecoveryCodes([]);
     setRecoveryCodesSavedAck(false);
+    setControlledRecoveryAvailable(false);
+    setResetTokenConfigured(false);
+    setTotpBrokenDetected(false);
+    setRecoveryResetStage('none');
+    setResetProofCode('');
+    setResetProofToken('');
+    setResetChallengeToken('');
+    setResetVerifyCode('');
     setError(null);
     setStep('pin');
   };
@@ -161,6 +180,18 @@ export const PlatformAdminGateway: React.FC<PlatformAdminGatewayProps> = ({
       setRecoveryCodesRemaining(
         typeof data.recoveryCodesRemaining === 'number' ? data.recoveryCodesRemaining : null
       );
+      const isBroken = data.totpDecryptionHealthy === false;
+      const recoveryReady = Boolean(data.controlledRecoveryAvailable);
+      const hasEnvResetToken = Boolean(data.resetTokenConfigured);
+      setTotpBrokenDetected(isBroken);
+      setControlledRecoveryAvailable(recoveryReady);
+      setResetTokenConfigured(hasEnvResetToken);
+      setResetProofType(
+        hasEnvResetToken && !(Number(data.recoveryCodesRemaining) > 0)
+          ? 'reset_token'
+          : 'recovery_code'
+      );
+      setRecoveryResetStage('none');
       setRecoveryCodesSavedAck(false);
       setUseRecoveryMode(false);
       setStep('totp');
@@ -193,6 +224,10 @@ export const PlatformAdminGateway: React.FC<PlatformAdminGatewayProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.errorCode === 'TOTP_KEY_MISSING' || data.errorCode === 'TOTP_KEY_MISMATCH') {
+          setTotpBrokenDetected(true);
+          setControlledRecoveryAvailable(true);
+        }
         setError(data.error || 'Authenticator verification failed.');
         if (res.status === 401 && String(data.error || '').includes('expired')) {
           restartSequence();
@@ -211,6 +246,87 @@ export const PlatformAdminGateway: React.FC<PlatformAdminGatewayProps> = ({
       });
     } catch {
       setError('Network error during Authenticator verification.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleBeginControlledReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const body =
+        resetProofType === 'reset_token'
+          ? { challengeToken, recoveryToken: resetProofToken.trim() }
+          : { challengeToken, recoveryCode: resetProofCode.trim() };
+
+      const res = await fetch('/api/platform-admin/auth/totp-recovery/begin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'EduOS-Platform' },
+        credentials: 'include',
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Controlled Authenticator reset authorization failed.');
+        return;
+      }
+      setResetChallengeToken(data.resetChallengeToken);
+      setQrCodeDataUrl(data.qrCodeDataUrl || null);
+      setManualSecret(data.manualSecret || null);
+      setEnrollmentRecoveryCodes(Array.isArray(data.recoveryCodes) ? data.recoveryCodes : []);
+      setRecoveryCodesSavedAck(false);
+      setResetProofCode('');
+      setResetProofToken('');
+      setResetVerifyCode('');
+      setRecoveryResetStage('enroll');
+    } catch {
+      setError('Network error while initializing Authenticator recovery.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCommitControlledReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (enrollmentRecoveryCodes.length > 0 && !recoveryCodesSavedAck) {
+      setError('Please confirm that you have copied or downloaded your 5 new Recovery Codes.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/platform-admin/auth/totp-recovery/commit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'EduOS-Platform' },
+        credentials: 'include',
+        body: JSON.stringify({
+          challengeToken,
+          resetChallengeToken,
+          code: resetVerifyCode.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'New Authenticator verification failed.');
+        return;
+      }
+      setQrCodeDataUrl(null);
+      setManualSecret(null);
+      setEnrollmentRecoveryCodes([]);
+      setResetChallengeToken('');
+      setResetVerifyCode('');
+      setRecoveryResetStage('none');
+      setTotpBrokenDetected(false);
+      setControlledRecoveryAvailable(false);
+      setChallengeToken('');
+      onAuthenticated({
+        username: data.admin?.username || 'Platform Admin',
+        token: data.token || null,
+      });
+    } catch {
+      setError('Network error while committing new Authenticator enrollment.');
     } finally {
       setSubmitting(false);
     }
@@ -407,7 +523,7 @@ export const PlatformAdminGateway: React.FC<PlatformAdminGatewayProps> = ({
             </form>
           )}
 
-          {step === 'totp' && (
+          {step === 'totp' && recoveryResetStage === 'none' && (
             <form onSubmit={handleStepTotp} className="space-y-4">
               <div className="flex items-center justify-between text-xs font-semibold text-[#2DD4BF]">
                 <span className="flex items-center gap-2">
@@ -426,6 +542,34 @@ export const PlatformAdminGateway: React.FC<PlatformAdminGatewayProps> = ({
                   <RotateCcw className="w-3 h-3" /> Reset
                 </button>
               </div>
+
+              {!totpSetupRequired && (totpBrokenDetected || controlledRecoveryAvailable) && (
+                <div className="p-3.5 rounded-xl bg-amber-950/50 border border-amber-500/40 space-y-2.5">
+                  <div className="flex items-start gap-2 text-xs text-amber-200 leading-relaxed">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                    <div>
+                      <p className="font-bold text-amber-100">
+                        {totpBrokenDetected
+                          ? 'Stored Authenticator Key Mismatch Detected'
+                          : 'Controlled Authenticator Reset Authorized'}
+                      </p>
+                      <p className="text-[11px] text-amber-200/90 mt-0.5">
+                        Your Platform PIN, Attendance Hub tokens, institutions, and audit logs are preserved. Authorize a one-time reset below to enroll Google Authenticator cleanly.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setRecoveryResetStage('authorize');
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 text-xs font-bold transition-colors"
+                  >
+                    Begin Controlled Authenticator Reset
+                  </button>
+                </div>
+              )}
 
               {totpSetupRequired && qrCodeDataUrl && (
                 <div className="p-4 rounded-xl bg-[#071729] border border-teal-500/30 space-y-3.5">
@@ -588,6 +732,248 @@ export const PlatformAdminGateway: React.FC<PlatformAdminGatewayProps> = ({
                   </button>
                 </div>
               )}
+            </form>
+          )}
+
+          {step === 'totp' && recoveryResetStage === 'authorize' && (
+            <form onSubmit={handleBeginControlledReset} className="space-y-4">
+              <div className="flex items-center justify-between text-xs font-semibold text-amber-300">
+                <span className="flex items-center gap-2">
+                  <LifeBuoy className="w-4 h-4" />
+                  Controlled Authenticator Reset · Owner Proof
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecoveryResetStage('none');
+                    setError(null);
+                  }}
+                  className="text-slate-400 hover:text-white flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" /> Back
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#071729] border border-white/10 text-[11px] text-slate-300 leading-relaxed">
+                Platform PIN alone is not sufficient. Verify ownership using an unused{' '}
+                <strong>Single-Use Recovery Code</strong> or your server-configured{' '}
+                <strong>Owner Recovery Authorization Token</strong>. Existing security records remain intact until new 6-digit verification completes.
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetProofType('recovery_code');
+                    setError(null);
+                  }}
+                  className={`py-2 px-3 rounded-lg border transition-colors ${
+                    resetProofType === 'recovery_code'
+                      ? 'bg-[#0D9488]/25 border-[#14B8A6] text-white'
+                      : 'bg-[#071729] border-white/10 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Recovery Code
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetProofType('reset_token');
+                    setError(null);
+                  }}
+                  className={`py-2 px-3 rounded-lg border transition-colors ${
+                    resetProofType === 'reset_token'
+                      ? 'bg-[#0D9488]/25 border-[#14B8A6] text-white'
+                      : 'bg-[#071729] border-white/10 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Recovery Token
+                </button>
+              </div>
+
+              {resetProofType === 'recovery_code' ? (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-200 mb-1">
+                    Single-Use Recovery Code ({recoveryCodesRemaining ?? 'Unused'} available)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    placeholder="EDUOS-XXXX-XXXX"
+                    value={resetProofCode}
+                    onChange={(e) => setResetProofCode(e.target.value.toUpperCase())}
+                    className="w-full px-3.5 py-3 bg-[#071729] border border-white/15 rounded-xl text-center text-sm font-mono tracking-widest text-amber-200 outline-none focus:border-[#14B8A6]"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-200 mb-1">
+                    Owner Recovery Authorization Token
+                    {!resetTokenConfigured && (
+                      <span className="block text-[10px] font-normal text-slate-400 mt-0.5">
+                        Configure PLATFORM_ADMIN_TOTP_RESET_TOKEN in Settings &rarr; Secrets if not already set.
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    autoFocus
+                    minLength={16}
+                    placeholder="Enter server-configured one-time reset token"
+                    value={resetProofToken}
+                    onChange={(e) => setResetProofToken(e.target.value)}
+                    className="w-full px-3.5 py-3 bg-[#071729] border border-white/15 rounded-xl text-sm font-mono text-white outline-none focus:border-[#14B8A6]"
+                  />
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={
+                  submitting ||
+                  (resetProofType === 'recovery_code' && resetProofCode.trim().length < 8) ||
+                  (resetProofType === 'reset_token' && resetProofToken.trim().length < 16)
+                }
+                className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] disabled:opacity-60 text-white rounded-xl text-sm font-bold transition-colors"
+              >
+                {submitting ? 'Backing Up & Preparing QR...' : 'Back Up State & Generate New QR'}
+              </button>
+            </form>
+          )}
+
+          {step === 'totp' && recoveryResetStage === 'enroll' && (
+            <form onSubmit={handleCommitControlledReset} className="space-y-4">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#2DD4BF]">
+                <span className="flex items-center gap-2">
+                  <QrCode className="w-4 h-4" />
+                  New Google Authenticator Enrollment
+                </span>
+                <button
+                  type="button"
+                  onClick={restartSequence}
+                  className="text-slate-400 hover:text-white flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" /> Cancel
+                </button>
+              </div>
+
+              {qrCodeDataUrl && (
+                <div className="p-4 rounded-xl bg-[#071729] border border-teal-500/30 space-y-3.5">
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Security state backed up. Open <strong>Google Authenticator</strong>, tap{' '}
+                    <strong>Add Account</strong>, scan this QR code, and enter the new 6-digit code below. Old recovery codes remain active until verified.
+                  </p>
+                  <div className="flex justify-center bg-white p-3 rounded-xl">
+                    <img
+                      src={qrCodeDataUrl}
+                      alt="New Google Authenticator QR Code"
+                      className="w-44 h-44 object-contain"
+                    />
+                  </div>
+                  {manualSecret && (
+                    <div className="flex items-center justify-between gap-2 bg-[#0B2239] border border-white/10 rounded-lg px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] text-slate-400 uppercase">Manual Setup Key</p>
+                        <p className="font-mono text-xs text-teal-300 truncate">{manualSecret}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={copyManualSecret}
+                        className="px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-xs font-semibold text-white flex items-center gap-1 shrink-0"
+                      >
+                        {copiedSecret ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedSecret ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {enrollmentRecoveryCodes.length > 0 && (
+                    <div className="pt-3 border-t border-white/10 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-amber-300">
+                          Save Your 5 New Recovery Codes
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={copyAllRecoveryCodes}
+                            className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white flex items-center gap-1"
+                          >
+                            {copiedRecovery ? (
+                              <Check className="w-3 h-3" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>{copiedRecovery ? 'Copied' : 'Copy'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={downloadRecoveryCodes}
+                            className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white flex items-center gap-1"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>.txt</span>
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 gap-1.5 bg-[#0B2239] p-2.5 rounded-lg border border-white/10">
+                        {enrollmentRecoveryCodes.map((rc, i) => (
+                          <div
+                            key={rc}
+                            className="flex items-center justify-between text-xs font-mono"
+                          >
+                            <span className="text-slate-400">#{i + 1}</span>
+                            <span className="text-emerald-300 font-semibold">{rc}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={recoveryCodesSavedAck}
+                          onChange={(e) => setRecoveryCodesSavedAck(e.target.checked)}
+                          className="mt-0.5 accent-[#0D9488]"
+                        />
+                        <span>
+                          I have saved these 5 new recovery codes securely (old codes will be invalidated upon verification).
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-200 mb-1">
+                  Enter New 6-Digit Google Authenticator Code
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  autoFocus
+                  maxLength={6}
+                  pattern="\d{6}"
+                  placeholder="000000"
+                  value={resetVerifyCode}
+                  onChange={(e) => setResetVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="w-full px-3.5 py-3 bg-[#071729] border border-white/15 rounded-xl text-center text-lg font-mono tracking-[0.45em] text-white outline-none focus:border-[#14B8A6]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || resetVerifyCode.length !== 6}
+                className="w-full py-3 bg-[#0D9488] hover:bg-[#14B8A6] disabled:opacity-60 text-white rounded-xl text-sm font-bold transition-colors"
+              >
+                {submitting ? 'Verifying & Committing to Supabase...' : 'Verify 6-Digit Code & Commit Reset'}
+              </button>
             </form>
           )}
 

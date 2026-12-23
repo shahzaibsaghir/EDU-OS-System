@@ -78,12 +78,19 @@ import { UniversityChatHub } from '../workspace/UniversityChatHub';
 import { OnlineMeetHub } from '../workspace/OnlineMeetHub';
 import { TasksAndAssignmentsHub } from '../workspace/TasksAndAssignmentsHub';
 import { CameraManagementWorkspace } from '../workspace/CameraManagementWorkspace';
+import { AcademicManagementWorkspace, AcademicSubTab } from '../workspace/AcademicManagementWorkspace';
 
 export type AdminNavTab =
   | 'dashboard'
   | 'academic_command'
   | 'university_structure'
   | 'academic_calendar'
+  | 'semesters_mgmt'
+  | 'examinations_mgmt'
+  | 'results_approval'
+  | 'supplementary_exams'
+  | 'promotion_mgmt'
+  | 'academic_reports'
   | 'google_sheets'
   | 'classroom_hub'
   | 'university_chat'
@@ -156,6 +163,12 @@ const ADMIN_NAV: { id: AdminNavTab; label: string; icon: React.ReactNode }[] = [
   { id: 'academic_command', label: 'Academic Command', icon: <Command className="w-4 h-4 shrink-0" /> },
   { id: 'university_structure', label: 'University Structure', icon: <FolderTree className="w-4 h-4 shrink-0" /> },
   { id: 'academic_calendar', label: 'Academic Calendar', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
+  { id: 'semesters_mgmt', label: 'Semester Management', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
+  { id: 'examinations_mgmt', label: 'Examinations', icon: <BookOpenCheck className="w-4 h-4 shrink-0" /> },
+  { id: 'results_approval', label: 'Results Approval', icon: <CheckSquare className="w-4 h-4 shrink-0" /> },
+  { id: 'supplementary_exams', label: 'Supplementary Exams', icon: <Activity className="w-4 h-4 shrink-0" /> },
+  { id: 'promotion_mgmt', label: 'Promotion Management', icon: <GraduationCap className="w-4 h-4 shrink-0" /> },
+  { id: 'academic_reports', label: 'Academic Reports', icon: <BarChart3 className="w-4 h-4 shrink-0" /> },
   { id: 'google_sheets', label: 'Google Sheets Sync', icon: <Table className="w-4 h-4 shrink-0" /> },
   { id: 'classroom_hub', label: 'Classroom Hub', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
   { id: 'university_chat', label: 'University Chat', icon: <MessageSquare className="w-4 h-4 shrink-0" /> },
@@ -3333,6 +3346,37 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               onNotify={notify}
             />
           )}
+
+          {!isAddingUser &&
+            !editingUser &&
+            [
+              'semesters_mgmt',
+              'examinations_mgmt',
+              'results_approval',
+              'supplementary_exams',
+              'promotion_mgmt',
+              'academic_reports',
+            ].includes(tab) && (
+              <AcademicManagementWorkspace
+                institution={institution}
+                users={users}
+                courses={courses}
+                subjects={subjects}
+                initialSubTab={
+                  (
+                    {
+                      semesters_mgmt: 'semesters',
+                      examinations_mgmt: 'examinations',
+                      results_approval: 'approvals',
+                      supplementary_exams: 'supplementary',
+                      promotion_mgmt: 'promotion',
+                      academic_reports: 'reports',
+                    } as Record<string, AcademicSubTab>
+                  )[tab] || 'semesters'
+                }
+                onNotify={notify}
+              />
+            )}
         </main>
       </div>
     </div>

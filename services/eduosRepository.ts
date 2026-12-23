@@ -1802,13 +1802,18 @@ class EduOSRepository {
     return null;
   }
 
-  async savePlatformAdminState(state: unknown, fallbackFilePath: string): Promise<void> {
+  async savePlatformAdminState(
+    state: unknown,
+    fallbackFilePath: string,
+    options: { verifyReadBack?: boolean } = {}
+  ): Promise<void> {
     if (this.supabaseReady && this.supabase) {
+      const updatedAt = new Date().toISOString();
       const { error } = await this.supabase.from('platform_admin_state').upsert(
         {
           id: 'primary',
           data: state,
-          updated_at: new Date().toISOString(),
+          updated_at: updatedAt,
         },
         { onConflict: 'id' }
       );
@@ -1820,6 +1825,18 @@ class EduOSRepository {
           error.code ? `(code ${error.code})` : ''
         );
         throw new Error(`Failed to persist Platform Admin state to Supabase: ${error.message}`);
+      }
+      if (options.verifyReadBack) {
+        const { data: readBack, error: readErr } = await this.supabase
+          .from('platform_admin_state')
+          .select('id, updated_at')
+          .eq('id', 'primary')
+          .maybeSingle();
+        if (readErr || !readBack) {
+          const msg = readErr?.message || 'Primary row missing on read-back verification';
+          this.platformStateLastError = msg;
+          throw new Error(`Supabase Platform Admin read-back verification failed: ${msg}`);
+        }
       }
       this.platformStateLastError = null;
     }
@@ -1837,6 +1854,160 @@ class EduOSRepository {
         throw new Error(`Failed to persist local Platform Admin state: ${err?.message || err}`);
       }
     }
+  }
+
+  async backupPlatformAdminState(
+    state: unknown,
+    fallbackFilePath: string,
+    fallbackKeyPath: string,
+    reason: string
+  ): Promise<{ backedUpAt: string; supabaseBackedUp: boolean; localBackedUp: boolean }> {
+    const backedUpAt = new Date().toISOString();
+    const stamp = backedUpAt.replace(/[:.]/g, '-');
+    let supabaseBackedUp = false;
+    let localBackedUp = false;
+
+    if (this.supabaseReady && this.supabase) {
+      const { data: currentPrimary } = await this.supabase
+        .from('platform_admin_state')
+        .select('data')
+        .eq('id', 'primary')
+        .maybeSingle();
+
+      const snapshotState = currentPrimary?.data || state;
+      const { error: backupErr } = await this.supabase.from('platform_admin_state').upsert(
+        {
+          id: 'primary_backup_latest',
+          data: {
+            backedUpAt,
+            reason,
+            snapshot: snapshotState,
+          },
+          updated_at: backedUpAt,
+        },
+        { onConflict: 'id' }
+      );
+      if (backupErr) {
+        this.platformStateLastError = backupErr.message;
+        throw new Error(`Failed to back up Platform Admin state in Supabase: ${backupErr.message}`);
+      }
+
+      const { data: currentKeyRow } = await this.supabase
+        .from('platform_admin_state')
+        .select('data')
+        .eq('id', 'totp_key')
+        .maybeSingle();
+      if (currentKeyRow?.data) {
+        await this.supabase.from('platform_admin_state').upsert(
+          {
+            id: 'totp_key_backup_latest',
+            data: {
+              backedUpAt,
+              reason,
+              snapshot: currentKeyRow.data,
+            },
+            updated_at: backedUpAt,
+          },
+          { onConflict: 'id' }
+        );
+      }
+      supabaseBackedUp = true;
+    }
+
+    try {
+      const dir = path.dirname(fallbackFilePath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const stateBak = `${fallbackFilePath}.reset-${stamp}.bak`;
+      fs.writeFileSync(
+        stateBak,
+        JSON.stringify({ backedUpAt, reason, snapshot: state }, null, 2),
+        { encoding: 'utf8', mode: 0o600 }
+      );
+      if (fs.existsSync(fallbackKeyPath)) {
+        const keyBak = `${fallbackKeyPath}.reset-${stamp}.bak`;
+        fs.copyFileSync(fallbackKeyPath, keyBak);
+        fs.chmodSync(keyBak, 0o600);
+      }
+      localBackedUp = true;
+    } catch (err: any) {
+      console.error('Failed to write local reset backup files:', err?.message || err);
+      if (!this.supabaseReady) {
+        throw new Error(`Failed to create local security state backup: ${err?.message || err}`);
+      }
+    }
+
+    return { backedUpAt, supabaseBackedUp, localBackedUp };
+  }
+
+  async replacePlatformTotpKeyOnReset(
+    nextKeyHex: string | null,
+    fallbackKeyPath: string
+  ): Promise<void> {
+    if (nextKeyHex === null) {
+      if (this.supabaseReady && this.supabase) {
+        const { error } = await this.supabase
+          .from('platform_admin_state')
+          .delete()
+          .eq('id', 'totp_key');
+        if (error) {
+          this.platformStateLastError = error.message;
+          throw new Error(`Failed to clear stale TOTP key in Supabase: ${error.message}`);
+        }
+      }
+      try {
+        if (fs.existsSync(fallbackKeyPath)) {
+          fs.unlinkSync(fallbackKeyPath);
+        }
+      } catch (err: any) {
+        console.error('Failed to remove stale local .platform_totp.key:', err?.message || err);
+      }
+      return;
+    }
+
+    await this.savePlatformTotpKey(nextKeyHex, fallbackKeyPath, { overwrite: true });
+    if (this.supabaseReady && this.supabase) {
+      const { data: verifyRow, error: verifyErr } = await this.supabase
+        .from('platform_admin_state')
+        .select('data')
+        .eq('id', 'totp_key')
+        .maybeSingle();
+      const persistedHex = (verifyRow?.data as any)?.keyHex;
+      if (verifyErr || !persistedHex || persistedHex.toLowerCase() !== nextKeyHex.trim().toLowerCase()) {
+        throw new Error('Failed to verify persisted TOTP encryption key in Supabase.');
+      }
+    }
+  }
+
+  backupLocalPlatformFiles(storePath: string, keyPath: string): void {
+    for (const filePath of [storePath, keyPath]) {
+      try {
+        if (fs.existsSync(filePath)) {
+          const bakPath = `${filePath}.bak`;
+          if (!fs.existsSync(bakPath)) {
+            fs.copyFileSync(filePath, bakPath);
+            fs.chmodSync(bakPath, 0o600);
+          }
+        }
+      } catch (err: any) {
+        console.error(`Failed to back up ${path.basename(filePath)}:`, err?.message || err);
+      }
+    }
+  }
+
+  readLocalPlatformTotpKey(fallbackKeyPath: string): string | null {
+    for (const candidatePath of [fallbackKeyPath, `${fallbackKeyPath}.bak`]) {
+      if (fs.existsSync(candidatePath)) {
+        try {
+          const hex = fs.readFileSync(candidatePath, 'utf8').trim();
+          if (/^[0-9a-f]{64}$/i.test(hex)) {
+            return hex;
+          }
+        } catch (err: any) {
+          console.error('Failed to read local .platform_totp.key:', err?.message || err);
+        }
+      }
+    }
+    return null;
   }
 
   async loadPlatformTotpKey(fallbackKeyPath: string): Promise<string | null> {
@@ -1874,40 +2045,58 @@ class EduOSRepository {
       }
     }
 
-    if (fs.existsSync(fallbackKeyPath)) {
-      try {
-        const hex = fs.readFileSync(fallbackKeyPath, 'utf8').trim();
-        if (/^[0-9a-f]{64}$/i.test(hex)) {
-          if (this.supabaseReady && this.supabase && supabaseKeyMissing) {
-            try {
-              await this.savePlatformTotpKey(hex, fallbackKeyPath);
-              console.log(
-                'EduOS Repository: Migrated local TOTP encryption key into Supabase platform_admin_state.'
-              );
-            } catch (migErr: any) {
-              console.error(
-                'EduOS Repository: Failed to migrate TOTP encryption key to Supabase:',
-                migErr?.message || migErr
-              );
-            }
-          }
-          return hex;
+    const localHex = this.readLocalPlatformTotpKey(fallbackKeyPath);
+    if (localHex) {
+      if (this.supabaseReady && this.supabase && supabaseKeyMissing) {
+        try {
+          await this.savePlatformTotpKey(localHex, fallbackKeyPath);
+          console.log(
+            'EduOS Repository: Migrated local TOTP encryption key into Supabase platform_admin_state.'
+          );
+        } catch (migErr: any) {
+          console.error(
+            'EduOS Repository: Failed to migrate TOTP encryption key to Supabase:',
+            migErr?.message || migErr
+          );
         }
-      } catch (err: any) {
-        console.error('Failed to read local .platform_totp.key:', err?.message || err);
       }
+      return localHex;
     }
 
     return null;
   }
 
-  async savePlatformTotpKey(keyHex: string, fallbackKeyPath: string): Promise<void> {
+  async savePlatformTotpKey(
+    keyHex: string,
+    fallbackKeyPath: string,
+    options: { overwrite?: boolean } = {}
+  ): Promise<void> {
     const cleanHex = keyHex.trim();
     if (!/^[0-9a-f]{64}$/i.test(cleanHex)) {
       throw new Error('Invalid TOTP encryption key format.');
     }
 
     if (this.supabaseReady && this.supabase) {
+      if (!options.overwrite) {
+        const { data: existingRow, error: checkErr } = await this.supabase
+          .from('platform_admin_state')
+          .select('data')
+          .eq('id', 'totp_key')
+          .maybeSingle();
+        if (checkErr) {
+          this.platformStateLastError = checkErr.message;
+          throw new Error(`Failed to verify existing TOTP key state: ${checkErr.message}`);
+        }
+        const existingHex = (existingRow?.data as any)?.keyHex;
+        if (
+          typeof existingHex === 'string' &&
+          /^[0-9a-f]{64}$/i.test(existingHex.trim()) &&
+          existingHex.trim().toLowerCase() !== cleanHex.toLowerCase()
+        ) {
+          throw new Error('Refusing to overwrite an existing TOTP encryption key in Supabase.');
+        }
+      }
+
       const { error } = await this.supabase.from('platform_admin_state').upsert(
         {
           id: 'totp_key',
@@ -1925,9 +2114,15 @@ class EduOSRepository {
     }
 
     try {
+      if (!options.overwrite && fs.existsSync(fallbackKeyPath)) {
+        const diskHex = fs.readFileSync(fallbackKeyPath, 'utf8').trim();
+        if (/^[0-9a-f]{64}$/i.test(diskHex) && diskHex.toLowerCase() !== cleanHex.toLowerCase()) {
+          throw new Error('Refusing to overwrite an existing local .platform_totp.key file.');
+        }
+      }
       fs.writeFileSync(fallbackKeyPath, cleanHex, { encoding: 'utf8', mode: 0o600 });
     } catch (err: any) {
-      console.error('Failed to write local .platform_totp.key:', err);
+      console.error('Failed to write local .platform_totp.key:', err?.message || err);
       if (!this.supabaseReady) {
         throw new Error(`Failed to persist local TOTP encryption key: ${err?.message || err}`);
       }
@@ -1940,6 +2135,7 @@ class EduOSRepository {
     tableReadable: boolean;
     hasPrimaryRow: boolean;
     hasTotpKeyRow: boolean;
+    hasBackupRow: boolean;
     rowCount: number;
     lastError: string | null;
   }> {
@@ -1950,6 +2146,7 @@ class EduOSRepository {
         tableReadable: false,
         hasPrimaryRow: false,
         hasTotpKeyRow: false,
+        hasBackupRow: false,
         rowCount: 0,
         lastError: this.platformStateLastError,
       };
@@ -1967,6 +2164,7 @@ class EduOSRepository {
           tableReadable: false,
           hasPrimaryRow: false,
           hasTotpKeyRow: false,
+          hasBackupRow: false,
           rowCount: 0,
           lastError: error.message,
         };
@@ -1978,6 +2176,7 @@ class EduOSRepository {
         tableReadable: true,
         hasPrimaryRow: rows.some((r: any) => r.id === 'primary'),
         hasTotpKeyRow: rows.some((r: any) => r.id === 'totp_key'),
+        hasBackupRow: rows.some((r: any) => r.id === 'primary_backup_latest'),
         rowCount: rows.length,
         lastError: null,
       };
@@ -1990,6 +2189,7 @@ class EduOSRepository {
         tableReadable: false,
         hasPrimaryRow: false,
         hasTotpKeyRow: false,
+        hasBackupRow: false,
         rowCount: 0,
         lastError: msg,
       };
