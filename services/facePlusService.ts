@@ -5,6 +5,30 @@
 
 let activeFaceAuthToken: string | null = null;
 let cachedFacePlusConfigured: boolean | null = null;
+let cachedHealthPromise: Promise<Record<string, any>> | null = null;
+let cachedHealthExpiresAt = 0;
+
+export const fetchHealthDiagnostics = async (): Promise<Record<string, any>> => {
+  const now = Date.now();
+  if (cachedHealthPromise && now < cachedHealthExpiresAt) {
+    return cachedHealthPromise;
+  }
+  cachedHealthExpiresAt = now + 30_000;
+  cachedHealthPromise = fetch('/api/health', { credentials: 'include' })
+    .then(async (res) => {
+      const data = await res.json().catch(() => ({}));
+      if (typeof data?.facePlusConfigured === 'boolean') {
+        cachedFacePlusConfigured = data.facePlusConfigured;
+      }
+      return data;
+    })
+    .catch(() => {
+      cachedHealthPromise = null;
+      cachedHealthExpiresAt = 0;
+      return {};
+    });
+  return cachedHealthPromise;
+};
 
 export const setFaceAuthToken = (token: string | null) => {
   activeFaceAuthToken = token;
@@ -12,14 +36,9 @@ export const setFaceAuthToken = (token: string | null) => {
 
 export const isFacePlusConfigured = async (): Promise<boolean> => {
   if (cachedFacePlusConfigured !== null) return cachedFacePlusConfigured;
-  try {
-    const res = await fetch('/api/health', { credentials: 'include' });
-    const data = await res.json().catch(() => ({}));
-    cachedFacePlusConfigured = Boolean(data?.facePlusConfigured);
-    return cachedFacePlusConfigured;
-  } catch {
-    return false;
-  }
+  const data = await fetchHealthDiagnostics();
+  cachedFacePlusConfigured = Boolean(data?.facePlusConfigured);
+  return cachedFacePlusConfigured;
 };
 
 function buildFaceHeaders(): Record<string, string> {

@@ -168,6 +168,21 @@ export function hashPassword(plain: string): string {
   return `${salt}:${derived}`;
 }
 
+function scryptAsync(plain: string, salt: string, keylen: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(plain, salt, keylen, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
+
+export async function hashPasswordAsync(plain: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await scryptAsync(plain, salt, 64);
+  return `${salt}:${derived.toString('hex')}`;
+}
+
 export function verifyPassword(plain: string, storedHash?: string): boolean {
   if (!plain || !storedHash) return false;
   const parts = storedHash.split(':');
@@ -177,6 +192,22 @@ export function verifyPassword(plain: string, storedHash?: string): boolean {
   try {
     const keyBuf = Buffer.from(keyHex, 'hex');
     const derived = crypto.scryptSync(plain, salt, 64);
+    if (keyBuf.length !== derived.length) return false;
+    return crypto.timingSafeEqual(keyBuf, derived);
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyPasswordAsync(plain: string, storedHash?: string): Promise<boolean> {
+  if (!plain || !storedHash) return false;
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
+  try {
+    const keyBuf = Buffer.from(keyHex, 'hex');
+    const derived = await scryptAsync(plain, salt, 64);
     if (keyBuf.length !== derived.length) return false;
     return crypto.timingSafeEqual(keyBuf, derived);
   } catch {
@@ -356,6 +387,60 @@ class EduOSRepository {
   private platformStateLastError: string | null = null;
   private initialized = false;
   private attendanceCameraColReady = false;
+  private localFlushTimer: NodeJS.Timeout | null = null;
+  private localFlushInFlight = false;
+  private localFlushDirty = false;
+  private syncQueues = new Map<string, Promise<void>>();
+  private usersByInstIndex = new Map<string, StoredUser[]>();
+  private userByIdIndex = new Map<string, StoredUser>();
+  private usersIndexDirty = true;
+  private readonly MAX_LOADED_NOTIFICATIONS = 1000;
+  private readonly MAX_STATE_NOTIFICATIONS = 500;
+
+  private rebuildUsersIndex() {
+    const byInst = new Map<string, StoredUser[]>();
+    const byId = new Map<string, StoredUser>();
+    for (const u of this.store.users) {
+      const instId = u.institutionId || 'orasoft';
+      let bucket = byInst.get(instId);
+      if (!bucket) {
+        bucket = [];
+        byInst.set(instId, bucket);
+      }
+      bucket.push(u);
+      byId.set(u.id, u);
+    }
+    this.usersByInstIndex = byInst;
+    this.userByIdIndex = byId;
+    this.usersIndexDirty = false;
+  }
+
+  private invalidateUsersIndex() {
+    this.usersIndexDirty = true;
+  }
+
+  private enqueueSync(queueKey: string, task: () => Promise<void>) {
+    const prev = this.syncQueues.get(queueKey) || Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(task)
+      .catch((err: any) => {
+        console.error(
+          JSON.stringify({
+            event: 'supabase_sync_error',
+            errorCategory: 'supabase_sync',
+            queueKey,
+            detail: String(err?.message || 'sync_failed').slice(0, 160),
+          })
+        );
+      })
+      .finally(() => {
+        if (this.syncQueues.get(queueKey) === next) {
+          this.syncQueues.delete(queueKey);
+        }
+      });
+    this.syncQueues.set(queueKey, next);
+  }
 
   isSupabaseConfigured(): boolean {
     return Boolean(
@@ -403,6 +488,7 @@ class EduOSRepository {
         const loaded = await this.tryLoadFromSupabase();
         if (loaded) {
           this.store = loaded;
+          this.invalidateUsersIndex();
           this.supabaseReady = true;
           await this.ensureEnterpriseDemoUniversitySeeded();
           await this.ensureEnterpriseDemoHubsSeeded();
@@ -536,6 +622,7 @@ class EduOSRepository {
 
     this.store.institutions = [...this.store.institutions, demoUniv.institution];
     this.store.users = [...this.store.users, ...hashedUsers];
+    this.invalidateUsersIndex();
     this.store.courses = [...this.store.courses, ...demoUniv.courses];
     this.store.subjects = [...this.store.subjects, ...demoUniv.subjects];
     this.store.timetable = [...this.store.timetable, ...demoUniv.timetable];
@@ -650,15 +737,20 @@ class EduOSRepository {
     ] = await Promise.all([
       this.supabase.from('institution_requests').select('*'),
       this.supabase.from('sales_inquiries').select('*'),
-      this.supabase.from('platform_audit_logs').select('*').order('timestamp', { ascending: false }),
+      this.supabase.from('platform_audit_logs').select('*').order('timestamp', { ascending: false }).limit(500),
       this.fetchAllRows('users'),
       this.fetchAllRows('courses'),
       this.fetchAllRows('subjects'),
       this.fetchAllRows('timetable_entries'),
       this.fetchAllRows('attendance_records'),
       this.supabase.from('attendance_hubs').select('*'),
-      this.fetchAllRows('automated_notifications'),
-      this.supabase.from('auth_logs').select('*').order('timestamp', { ascending: false }),
+      // Bounded window prevents pulling hundreds of thousands of historical/duplicate rows into RAM on startup
+      this.supabase
+        .from('automated_notifications')
+        .select('*')
+        .order('timestamp', { ascending: false })
+        .limit(this.MAX_LOADED_NOTIFICATIONS),
+      this.supabase.from('auth_logs').select('*').order('timestamp', { ascending: false }).limit(500),
       this.supabase.from('institute_settings').select('*'),
       this.fetchAllRows('tenant_records'),
       this.supabase.from('attendance_records').select('camera_id').limit(1),
@@ -1009,18 +1101,34 @@ class EduOSRepository {
     );
   }
 
+  private async diffDeleteRemovedIds(
+    table: string,
+    scopedInstId: string,
+    keepIds: Set<string>,
+    extraEq?: { column: string; value: string }
+  ) {
+    if (!this.supabase) return;
+    let q = this.supabase.from(table).select('id').eq('institution_id', scopedInstId);
+    if (extraEq) {
+      q = q.eq(extraEq.column, extraEq.value);
+    }
+    const { data: existing, error } = await q;
+    if (error || !existing) return;
+    const toDelete = existing.map((r: any) => r.id).filter((id: string) => !keepIds.has(id));
+    if (toDelete.length === 0) return;
+    for (const batch of chunkArray(toDelete, 100)) {
+      let delQ = this.supabase.from(table).delete().in('id', batch).eq('institution_id', scopedInstId);
+      if (extraEq) {
+        delQ = delQ.eq(extraEq.column, extraEq.value);
+      }
+      await delQ;
+    }
+  }
+
   private async syncUsersToSupabase(items: StoredUser[], scopedInstId?: string) {
     if (!this.supabase) return;
     if (scopedInstId) {
-      const keepIds = items.map((u) => u.id);
-      const { data: existing } = await this.supabase
-        .from('users')
-        .select('id')
-        .eq('institution_id', scopedInstId);
-      const toDelete = (existing || []).map((r: any) => r.id).filter((id: string) => !keepIds.includes(id));
-      if (toDelete.length > 0) {
-        await this.supabase.from('users').delete().in('id', toDelete);
-      }
+      await this.diffDeleteRemovedIds('users', scopedInstId, new Set(items.map((u) => u.id)));
     }
     if (items.length === 0) return;
     await this.upsertInBatches(
@@ -1063,7 +1171,7 @@ class EduOSRepository {
   private async syncCoursesToSupabase(items: Course[], scopedInstId?: string) {
     if (!this.supabase) return;
     if (scopedInstId) {
-      await this.supabase.from('courses').delete().eq('institution_id', scopedInstId);
+      await this.diffDeleteRemovedIds('courses', scopedInstId, new Set(items.map((c) => c.id)));
     }
     if (items.length === 0) return;
     await this.upsertInBatches(
@@ -1088,7 +1196,7 @@ class EduOSRepository {
   private async syncSubjectsToSupabase(items: Subject[], scopedInstId?: string) {
     if (!this.supabase) return;
     if (scopedInstId) {
-      await this.supabase.from('subjects').delete().eq('institution_id', scopedInstId);
+      await this.diffDeleteRemovedIds('subjects', scopedInstId, new Set(items.map((s) => s.id)));
     }
     if (items.length === 0) return;
     await this.upsertInBatches(
@@ -1109,7 +1217,7 @@ class EduOSRepository {
   private async syncTimetableToSupabase(items: TimetableEntry[], scopedInstId?: string) {
     if (!this.supabase) return;
     if (scopedInstId) {
-      await this.supabase.from('timetable_entries').delete().eq('institution_id', scopedInstId);
+      await this.diffDeleteRemovedIds('timetable_entries', scopedInstId, new Set(items.map((t) => t.id)));
     }
     if (items.length === 0) return;
     await this.upsertInBatches(
@@ -1139,7 +1247,7 @@ class EduOSRepository {
       if (!colErr) this.attendanceCameraColReady = true;
     }
     if (scopedInstId) {
-      await this.supabase.from('attendance_records').delete().eq('institution_id', scopedInstId);
+      await this.diffDeleteRemovedIds('attendance_records', scopedInstId, new Set(items.map((a) => a.id)));
     }
     if (items.length === 0) return;
     await this.upsertInBatches(
@@ -1207,7 +1315,10 @@ class EduOSRepository {
       updated_at: new Date().toISOString(),
     }));
     if (rows.length > 0) {
-      await this.supabase.from('institute_settings').upsert(rows);
+      const { error } = await this.supabase.from('institute_settings').upsert(rows);
+      if (error) {
+        throw new Error(`Settings upsert failed: ${error.message}`);
+      }
     }
   }
 
@@ -1218,11 +1329,10 @@ class EduOSRepository {
   ) {
     if (!this.supabase) return;
     if (scopedInstId) {
-      await this.supabase
-        .from('tenant_records')
-        .delete()
-        .eq('collection_name', collectionName)
-        .eq('institution_id', scopedInstId);
+      await this.diffDeleteRemovedIds('tenant_records', scopedInstId, new Set(items.map((i) => i.id)), {
+        column: 'collection_name',
+        value: collectionName,
+      });
     }
     if (items.length === 0) return;
     await this.upsertInBatches(
@@ -1237,9 +1347,37 @@ class EduOSRepository {
     );
   }
 
+  private scheduleAsyncLocalFlush() {
+    this.localFlushDirty = true;
+    if (this.localFlushTimer) return;
+    this.localFlushTimer = setTimeout(() => {
+      this.localFlushTimer = null;
+      void this.drainAsyncLocalFlush();
+    }, 150);
+  }
+
+  private async drainAsyncLocalFlush(): Promise<void> {
+    if (this.localFlushInFlight || !this.localFlushDirty) return;
+    this.localFlushInFlight = true;
+    this.localFlushDirty = false;
+    try {
+      const tmp = `${this.storePath}.tmp`;
+      const payload = JSON.stringify(this.store);
+      await fs.promises.writeFile(tmp, payload, { encoding: 'utf8', mode: 0o600 });
+      await fs.promises.rename(tmp, this.storePath);
+    } catch (err) {
+      console.error('Failed to persist local eduos_store.json:', err);
+    } finally {
+      this.localFlushInFlight = false;
+      if (this.localFlushDirty) {
+        this.scheduleAsyncLocalFlush();
+      }
+    }
+  }
+
   private persistChanges() {
     if (!this.supabaseReady) {
-      this.flushLocal();
+      this.scheduleAsyncLocalFlush();
     }
   }
 
@@ -1262,20 +1400,31 @@ class EduOSRepository {
   }
 
   findUsersInInst(institutionId: string): StoredUser[] {
-    return this.store.users.filter((u) => (u.institutionId || 'orasoft') === institutionId);
+    if (this.usersIndexDirty) {
+      this.rebuildUsersIndex();
+    }
+    return this.usersByInstIndex.get(institutionId) || [];
   }
 
   findUserById(userId: string): StoredUser | undefined {
-    return this.store.users.find((u) => u.id === userId);
+    if (this.usersIndexDirty) {
+      this.rebuildUsersIndex();
+    }
+    return this.userByIdIndex.get(userId);
   }
 
   updateUserLastIp(userId: string, ip: string) {
     const idx = this.store.users.findIndex((u) => u.id === userId);
-    if (idx !== -1) {
+    if (idx !== -1 && this.store.users[idx].lastIp !== ip) {
       this.store.users[idx] = { ...this.store.users[idx], lastIp: ip };
+      this.invalidateUsersIndex();
       this.persistChanges();
-      if (this.supabaseReady) {
-        void this.syncUsersToSupabase([this.store.users[idx]]);
+      if (this.supabaseReady && this.supabase) {
+        const sb = this.supabase;
+        this.enqueueSync(`user-ip:${userId}`, async () => {
+          const { error } = await sb.from('users').update({ last_ip: ip }).eq('id', userId);
+          if (error) throw new Error(error.message);
+        });
       }
     }
   }
@@ -1284,15 +1433,19 @@ class EduOSRepository {
     this.store.authLogs = [entry, ...this.store.authLogs].slice(0, 500);
     this.persistChanges();
     if (this.supabaseReady && this.supabase) {
-      void this.supabase.from('auth_logs').upsert({
-        id: entry.id,
-        institution_id: entry.institutionId || 'orasoft',
-        user_id: entry.userId,
-        user_name: entry.userName,
-        action: entry.action,
-        timestamp: entry.timestamp,
-        ip: entry.ip,
-        role: entry.role,
+      const sb = this.supabase;
+      this.enqueueSync('auth-logs', async () => {
+        const { error } = await sb.from('auth_logs').upsert({
+          id: entry.id,
+          institution_id: entry.institutionId || 'orasoft',
+          user_id: entry.userId,
+          user_name: entry.userName,
+          action: entry.action,
+          timestamp: entry.timestamp,
+          ip: entry.ip,
+          role: entry.role,
+        });
+        if (error) throw new Error(error.message);
       });
     }
   }
@@ -1336,10 +1489,14 @@ class EduOSRepository {
     const belongs = <T extends { institutionId?: string }>(item: T) =>
       (item.institutionId || 'orasoft') === institutionId;
 
+    const scopedNotifs = this.store.notifications
+      .filter(belongs)
+      .slice(0, this.MAX_STATE_NOTIFICATIONS);
+
     return {
       institution: this.getInstitutionById(institutionId) || this.store.institutions[0],
       settings: this.getSettingsForInst(institutionId),
-      users: this.store.users.filter(belongs).map(sanitizeUser),
+      users: this.findUsersInInst(institutionId).map(sanitizeUser),
       courses: this.store.courses.filter(belongs),
       subjects: this.store.subjects.filter(belongs),
       timetable: this.store.timetable.filter(belongs),
@@ -1354,8 +1511,8 @@ class EduOSRepository {
       events: this.store.events.filter(belongs),
       messages: this.store.messages.filter(belongs),
       leaveRequests: this.store.leaveRequests.filter(belongs),
-      notifications: this.store.notifications.filter(belongs),
-      authLogs: this.store.authLogs.filter(belongs),
+      notifications: scopedNotifs,
+      authLogs: this.store.authLogs.filter(belongs).slice(0, 200),
       quizHistory: this.store.quizHistory.filter(belongs),
       chatChannels: this.store.chatChannels.filter(belongs),
       chatMessages: this.store.chatMessages.filter(belongs),
@@ -1364,6 +1521,89 @@ class EduOSRepository {
       classroomMaterials: this.store.classroomMaterials.filter(belongs),
       classroomGrades: this.store.classroomGrades.filter(belongs),
     };
+  }
+
+  private userRecordChanged(prev: StoredUser | undefined, next: StoredUser): boolean {
+    if (!prev) return true;
+    const keys = Object.keys(next) as Array<keyof StoredUser>;
+    for (const k of keys) {
+      const pv = prev[k];
+      const nv = next[k];
+      if (pv === nv) continue;
+      if (JSON.stringify(pv) !== JSON.stringify(nv)) return true;
+    }
+    return false;
+  }
+
+  async saveTenantCollectionAsync(
+    institutionId: string,
+    collection: TenantCollectionKey,
+    nextScopedItems: any[]
+  ) {
+    if (collection !== 'users') {
+      return this.saveTenantCollection(institutionId, collection, nextScopedItems);
+    }
+
+    const belongs = <T extends { institutionId?: string }>(item: T) =>
+      (item.institutionId || 'orasoft') === institutionId;
+
+    const existingList = this.findUsersInInst(institutionId);
+    const existingById = new Map<string, StoredUser>();
+    for (const u of existingList) {
+      existingById.set(u.id, u);
+    }
+
+    const processedScoped: StoredUser[] = await Promise.all(
+      nextScopedItems.map(async (incoming: User) => {
+        const prev = existingById.get(incoming.id);
+        let passwordHash = prev?.passwordHash;
+        let parentPasswordHash = prev?.parentPasswordHash;
+
+        if (incoming.password && incoming.password.trim().length > 0) {
+          passwordHash = await hashPasswordAsync(incoming.password);
+        }
+        if (incoming.parentPassword && incoming.parentPassword.trim().length > 0) {
+          parentPasswordHash = await hashPasswordAsync(incoming.parentPassword);
+        }
+
+        const { password: _p, parentPassword: _pp, hasPassword: _hp, hasParentPassword: _hpp, ...clean } =
+          incoming;
+        return {
+          ...clean,
+          institutionId,
+          passwordHash,
+          parentPasswordHash,
+        };
+      })
+    );
+
+    const changedUsers = processedScoped.filter((u) =>
+      this.userRecordChanged(existingById.get(u.id), u)
+    );
+    const nextIds = new Set(processedScoped.map((u) => u.id));
+    const removedIds = existingList.filter((u) => !nextIds.has(u.id)).map((u) => u.id);
+
+    this.store.users = [
+      ...this.store.users.filter((u) => !belongs(u)),
+      ...processedScoped,
+    ];
+    this.invalidateUsersIndex();
+    this.persistChanges();
+
+    if (this.supabaseReady && (changedUsers.length > 0 || removedIds.length > 0)) {
+      const sb = this.supabase;
+      this.enqueueSync(`users:${institutionId}`, async () => {
+        if (removedIds.length > 0 && sb) {
+          for (const batch of chunkArray(removedIds, 100)) {
+            await sb.from('users').delete().in('id', batch).eq('institution_id', institutionId);
+          }
+        }
+        if (changedUsers.length > 0) {
+          await this.syncUsersToSupabase(changedUsers);
+        }
+      });
+    }
+    return processedScoped.map(sanitizeUser);
   }
 
   saveTenantCollection(
@@ -1375,8 +1615,9 @@ class EduOSRepository {
       (item.institutionId || 'orasoft') === institutionId;
 
     if (collection === 'users') {
+      const existingList = this.findUsersInInst(institutionId);
       const existingById = new Map<string, StoredUser>();
-      for (const u of this.store.users.filter(belongs)) {
+      for (const u of existingList) {
         existingById.set(u.id, u);
       }
 
@@ -1402,13 +1643,30 @@ class EduOSRepository {
         };
       });
 
+      const changedUsers = processedScoped.filter((u) =>
+        this.userRecordChanged(existingById.get(u.id), u)
+      );
+      const nextIds = new Set(processedScoped.map((u) => u.id));
+      const removedIds = existingList.filter((u) => !nextIds.has(u.id)).map((u) => u.id);
+
       this.store.users = [
         ...this.store.users.filter((u) => !belongs(u)),
         ...processedScoped,
       ];
+      this.invalidateUsersIndex();
       this.persistChanges();
-      if (this.supabaseReady) {
-        void this.syncUsersToSupabase(processedScoped, institutionId);
+      if (this.supabaseReady && (changedUsers.length > 0 || removedIds.length > 0)) {
+        const sb = this.supabase;
+        this.enqueueSync(`users:${institutionId}`, async () => {
+          if (removedIds.length > 0 && sb) {
+            for (const batch of chunkArray(removedIds, 100)) {
+              await sb.from('users').delete().in('id', batch).eq('institution_id', institutionId);
+            }
+          }
+          if (changedUsers.length > 0) {
+            await this.syncUsersToSupabase(changedUsers);
+          }
+        });
       }
       return processedScoped.map(sanitizeUser);
     }
@@ -1421,14 +1679,16 @@ class EduOSRepository {
     this.persistChanges();
 
     if (this.supabaseReady) {
-      if (collection === 'courses') void this.syncCoursesToSupabase(tagged, institutionId);
-      else if (collection === 'subjects') void this.syncSubjectsToSupabase(tagged, institutionId);
-      else if (collection === 'timetable') void this.syncTimetableToSupabase(tagged, institutionId);
-      else if (collection === 'attendance') void this.syncAttendanceToSupabase(tagged, institutionId);
-      else if (collection === 'notifications') void this.syncNotificationsToSupabase(tagged);
-      else {
-        void this.syncTenantRecordsToSupabase(collection, tagged, institutionId);
-      }
+      this.enqueueSync(`${collection}:${institutionId}`, async () => {
+        if (collection === 'courses') await this.syncCoursesToSupabase(tagged, institutionId);
+        else if (collection === 'subjects') await this.syncSubjectsToSupabase(tagged, institutionId);
+        else if (collection === 'timetable') await this.syncTimetableToSupabase(tagged, institutionId);
+        else if (collection === 'attendance') await this.syncAttendanceToSupabase(tagged, institutionId);
+        else if (collection === 'notifications') await this.syncNotificationsToSupabase(tagged);
+        else {
+          await this.syncTenantRecordsToSupabase(collection, tagged, institutionId);
+        }
+      });
     }
     return tagged;
   }
@@ -1442,7 +1702,9 @@ class EduOSRepository {
     this.store.settingsByInst[institutionId] = merged;
     this.persistChanges();
     if (this.supabaseReady) {
-      void this.syncSettingsToSupabase({ [institutionId]: merged });
+      this.enqueueSync(`settings:${institutionId}`, async () => {
+        await this.syncSettingsToSupabase({ [institutionId]: merged });
+      });
     }
     return merged;
   }
@@ -1464,7 +1726,9 @@ class EduOSRepository {
     this.store.institutions[idx] = updated;
     this.persistChanges();
     if (this.supabaseReady) {
-      void this.syncInstitutionsToSupabase([updated]);
+      this.enqueueSync(`institution:${institutionId}`, async () => {
+        await this.syncInstitutionsToSupabase([updated]);
+      });
     }
     return updated;
   }
@@ -1473,20 +1737,54 @@ class EduOSRepository {
     const tagged = records.map((r) => ({ ...r, institutionId }));
     this.store.attendance = [...this.store.attendance, ...tagged];
     this.persistChanges();
-    if (this.supabaseReady) {
-      void this.syncAttendanceToSupabase(tagged);
+    if (this.supabaseReady && tagged.length > 0) {
+      this.enqueueSync(`attendance-append:${institutionId}`, async () => {
+        await this.syncAttendanceToSupabase(tagged);
+      });
     }
     return tagged;
   }
 
   appendNotifications(institutionId: string, records: AutomatedNotification[]) {
-    const tagged = records.map((r) => ({ ...r, institutionId }));
-    this.store.notifications = [...this.store.notifications, ...tagged];
+    // Server-side deduplication prevents runaway duplicate alert storms from stale or looping tabs
+    const existingIds = new Set(this.store.notifications.map((n) => n.id));
+    const existingDailyKeys = new Set<string>();
+    for (const n of this.store.notifications) {
+      if (
+        (n.institutionId || 'orasoft') === institutionId &&
+        (n.alertType === 'absence' || n.alertType === 'class_absence')
+      ) {
+        const day = (n.timestamp || '').slice(0, 10);
+        existingDailyKeys.add(`${n.userId}|${n.alertType}|${n.channel || 'in_app'}|${day}`);
+      }
+    }
+
+    const accepted: AutomatedNotification[] = [];
+    for (const raw of records) {
+      if (!raw?.id || existingIds.has(raw.id)) continue;
+      const tagged: AutomatedNotification = { ...raw, institutionId };
+      if (tagged.alertType === 'absence' || tagged.alertType === 'class_absence') {
+        const day = (tagged.timestamp || '').slice(0, 10);
+        const dailyKey = `${tagged.userId}|${tagged.alertType}|${tagged.channel || 'in_app'}|${day}`;
+        if (existingDailyKeys.has(dailyKey)) continue;
+        existingDailyKeys.add(dailyKey);
+      }
+      existingIds.add(tagged.id);
+      accepted.push(tagged);
+    }
+
+    if (accepted.length === 0) return [];
+    this.store.notifications = [...accepted, ...this.store.notifications].slice(
+      0,
+      this.MAX_LOADED_NOTIFICATIONS
+    );
     this.persistChanges();
     if (this.supabaseReady) {
-      void this.syncNotificationsToSupabase(tagged);
+      this.enqueueSync(`notifications:${institutionId}`, async () => {
+        await this.syncNotificationsToSupabase(accepted);
+      });
     }
-    return tagged;
+    return accepted;
   }
 
   // ==================== ATTENDANCE HUB DEVICES ====================
@@ -1651,6 +1949,7 @@ class EduOSRepository {
     this.store.institutions = [...this.store.institutions, newInst];
     this.store.courses = [...this.store.courses, starterCourse];
     this.store.users = [...this.store.users, universityAdmin];
+    this.invalidateUsersIndex();
     this.store.settingsByInst[slug] = instSettings;
 
     this.appendPlatformAudit(

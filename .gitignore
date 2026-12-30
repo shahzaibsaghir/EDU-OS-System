@@ -25,5 +25,6 @@ dist-ssr
 .env
 data/platform_admin.json
 data/.platform_totp.key
+data/.tenant_session.key
 data/eduos_store.json
 

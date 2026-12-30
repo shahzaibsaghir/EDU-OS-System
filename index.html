@@ -34,6 +34,36 @@
         .animate-float {
             animation: float 6s ease-in-out infinite;
         }
+        @keyframes eduosPreloaderWordmark {
+            0% { opacity: 0; transform: scale(0.93); letter-spacing: 0.36em; }
+            30% { opacity: 1; transform: scale(1); letter-spacing: 0.28em; }
+            65% { opacity: 0.78; transform: scale(1.015); letter-spacing: 0.285em; }
+            100% { opacity: 1; transform: scale(1.03); letter-spacing: 0.29em; }
+        }
+        @keyframes eduosPreloaderGlow {
+            0%, 100% { opacity: 0.35; transform: scale(0.96); }
+            50% { opacity: 0.7; transform: scale(1.04); }
+        }
+        @keyframes eduosPreloaderSheen {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(220%); }
+        }
+        @keyframes eduosStatusSwap {
+            0% { opacity: 0; transform: translateY(4px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .eduos-wordmark-anim {
+            animation: eduosPreloaderWordmark 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .eduos-glow-anim {
+            animation: eduosPreloaderGlow 2.4s ease-in-out infinite;
+        }
+        .eduos-sheen-anim {
+            animation: eduosPreloaderSheen 1.4s ease-in-out infinite;
+        }
+        .eduos-status-anim {
+            animation: eduosStatusSwap 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
         @media print {
             body { background: #ffffff !important; color: #0B2239 !important; }
         }

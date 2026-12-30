@@ -250,20 +250,44 @@ export function registerAttendanceHubRoutes(app: Express) {
           });
         }
 
+        // Build tenant-scoped lookup maps for resolving department & faculty names
+        const departmentsById = new Map(
+          (inst.departments || []).map((d) => [d.id, d])
+        );
+        const facultiesById = new Map(
+          (inst.faculties || []).map((f) => [f.id, f])
+        );
+        const coursesById = new Map(
+          eduosRepository.getCoursesByInst(token.institutionId).map((c) => [c.id, c])
+        );
+
         // Return strictly minimal biometric & schedule payload (never passwords or parent PII)
         const students = eduosRepository
           .findUsersInInst(token.institutionId)
           .filter((u) => u.role === 'student' && u.status !== 'withdrawn')
-          .map((s) => ({
-            id: s.id,
-            rollNo: s.rollNo,
-            name: s.name,
-            course: s.course,
-            semester: s.semester,
-            campusId: s.campusId,
-            faceToken: s.faceToken || null,
-            faceDescriptor: s.faceDescriptor || null,
-          }));
+          .map((s) => {
+            const course = s.course ? coursesById.get(s.course) : undefined;
+            const departmentId = s.departmentId || course?.departmentId || null;
+            const dept = departmentId ? departmentsById.get(departmentId) : undefined;
+            const facultyId = s.facultyId || dept?.facultyId || course?.facultyId || null;
+            const fac = facultyId ? facultiesById.get(facultyId) : undefined;
+
+            return {
+              id: s.id,
+              rollNo: s.rollNo,
+              name: s.name,
+              course: s.course,
+              semester: s.semester,
+              campusId: s.campusId,
+              departmentId,
+              department: dept?.name || null,
+              facultyId,
+              faculty: fac?.name || null,
+              status: s.status || 'active',
+              faceToken: s.faceToken || null,
+              faceDescriptor: s.faceDescriptor || null,
+            };
+          });
 
         const [hubCameras, allAssignments] = await Promise.all([
           cameraRepository.listCameras(

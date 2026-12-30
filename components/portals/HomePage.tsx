@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Institution } from '../../types';
 import { PortalAccessGrid, PortalRoute } from './PortalCards';
 import { CampusGlobeCanvas } from './CampusGlobeCanvas';
+import { HeroMotionCanvas } from './HeroMotionCanvas';
 import { EduOSLogo } from '../EduOSLogo';
 import {
   ArrowRight,
@@ -438,23 +439,9 @@ export const HomePage: React.FC<HomePageProps> = ({ institutions, onNavigate }) 
       <PublicTopBar onNavigate={onNavigate} currentPath="/" darkHero={true} />
 
       {/* ==================== SECTION 1: CINEMATIC HERO ==================== */}
-      <section className="relative bg-[#0B2239] text-white min-h-[calc(100vh-4rem)] flex items-center overflow-hidden border-b border-[#163A5E]">
-        {/* Subtle Architectural Grid & Radial Teal/Navy Atmosphere */}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 72% 45%, rgba(13, 148, 136, 0.22), transparent 55%), radial-gradient(circle at 18% 22%, rgba(22, 83, 135, 0.36), transparent 48%)',
-          }}
-        />
-        <div
-          className="absolute inset-0 pointer-events-none opacity-[0.06]"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, #94a3b8 1px, transparent 1px), linear-gradient(to bottom, #94a3b8 1px, transparent 1px)',
-            backgroundSize: '64px 64px',
-          }}
-        />
+      <section className="relative bg-[#060c18] text-white min-h-[calc(100vh-4rem)] flex items-center overflow-hidden border-b border-[#163A5E]">
+        {/* Self-Contained Scroll-Synced Campus Network Motion Canvas */}
+        <HeroMotionCanvas />
 
         <div className="relative z-10 max-w-7xl mx-auto px-6 py-14 lg:py-20 w-full grid grid-cols-1 lg:grid-cols-12 items-center gap-12">
           <div className="lg:col-span-6 space-y-7">

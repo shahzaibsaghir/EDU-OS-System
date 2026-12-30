@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -42,6 +43,30 @@ const DATA_DIR = path.join(__dirname, 'data');
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
+
+function classifyHttpError(status: number, pathName: string): string | null {
+  if (status < 400) return null;
+  if (status === 401) return 'auth_required';
+  if (status === 403) return 'forbidden';
+  if (status === 404) return 'not_found';
+  if (status === 409) return 'conflict';
+  if (status === 413) return 'payload_too_large';
+  if (status === 429) return 'rate_limited';
+  if (status >= 400 && status < 500) return 'client_error';
+  if (pathName.startsWith('/api/kb')) return 'kb_server_error';
+  if (pathName.startsWith('/api/auth') || pathName.startsWith('/api/tenant')) return 'tenant_server_error';
+  if (pathName.startsWith('/api/platform')) return 'platform_server_error';
+  return 'server_error';
+}
+
+process.on('unhandledRejection', (reason) => {
+  const msg = reason instanceof Error ? `${reason.name}: ${reason.message}` : 'non_error_rejection';
+  console.error(JSON.stringify({ event: 'unhandled_rejection', errorCategory: 'unhandled_rejection', detail: msg.slice(0, 200) }));
+});
+
+process.on('uncaughtException', (err) => {
+  console.error(JSON.stringify({ event: 'uncaught_exception', errorCategory: 'uncaught_exception', detail: `${err.name}: ${err.message}`.slice(0, 200) }));
+});
 
 function isKbSameOriginMutation(req: Request): boolean {
   const origin = req.headers.origin;
@@ -395,6 +420,44 @@ async function retrieveRelevantChunks(params: {
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Safe request diagnostics middleware (never logs bodies, headers, query secrets, or PII)
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!req.path.startsWith('/api/')) {
+      return next();
+    }
+    const reqId = crypto.randomBytes(6).toString('hex');
+    const startedAt = process.hrtime.bigint();
+    (req as any).requestId = reqId;
+    res.setHeader('X-Request-Id', reqId);
+
+    let logged = false;
+    const logRequest = (aborted: boolean) => {
+      if (logged) return;
+      logged = true;
+      const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+      const status = res.statusCode;
+      const errorCategory = aborted ? 'client_aborted' : classifyHttpError(status, req.path);
+      const entry = {
+        reqId,
+        method: req.method,
+        endpoint: req.path,
+        status,
+        durationMs: Math.round(durationMs * 10) / 10,
+        errorCategory: errorCategory || 'none',
+      };
+      if (errorCategory || durationMs >= 1000) {
+        console.log('[REQ]', JSON.stringify(entry));
+      }
+    };
+
+    res.on('finish', () => logRequest(false));
+    res.on('close', () => {
+      if (!res.writableEnded) logRequest(true);
+    });
+    return next();
+  });
+
   app.use(express.json({ limit: '50mb' }));
 
   await eduosRepository.init(DATA_DIR);
@@ -418,13 +481,22 @@ async function startServer() {
   registerAcademicRoutes(app);
   registerFacePlusRoutes(app);
 
-  // Health check
-  app.get('/api/health', async (_req: Request, res: Response) => {
-    const [platformTable, platformRoundTrip] = await Promise.all([
-      eduosRepository.checkPlatformAdminStateTable(),
-      eduosRepository.verifyPlatformAdminStateRoundTrip(),
-    ]);
-    res.json({
+  // Cached, single-flight health check (avoids colliding write/delete probes on every poll)
+  const HEALTH_CACHE_TTL_MS = 30_000;
+  let cachedHealthPayload: { data: Record<string, any>; expiresAt: number } | null = null;
+  let inFlightHealthCheck: Promise<Record<string, any>> | null = null;
+
+  const computeHealthSnapshot = async (forceDeepWriteProbe: boolean): Promise<Record<string, any>> => {
+    const platformTable = await eduosRepository.checkPlatformAdminStateTable();
+    let platformRoundTrip = {
+      writable: platformTable.tableReadable,
+      readable: platformTable.tableReadable,
+      error: null as string | null,
+    };
+    if (forceDeepWriteProbe && platformTable.supabaseActive && platformTable.tableReadable) {
+      platformRoundTrip = await eduosRepository.verifyPlatformAdminStateRoundTrip();
+    }
+    return {
       ok: true,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       facePlusConfigured: Boolean(
@@ -443,7 +515,33 @@ async function startServer() {
       academicPostgresActive: academicRepository.isPostgresActive(),
       academicStorageMode: academicRepository.getStorageMode(),
       ...getPlatformTotpKeyDiagnostics(),
-    });
+    };
+  };
+
+  app.get('/api/health', async (req: Request, res: Response) => {
+    try {
+      const refresh = req.query.refresh === '1' || req.query.deep === '1';
+      const now = Date.now();
+      if (!refresh && cachedHealthPayload && now < cachedHealthPayload.expiresAt) {
+        return res.json(cachedHealthPayload.data);
+      }
+      if (!refresh && inFlightHealthCheck) {
+        return res.json(await inFlightHealthCheck);
+      }
+      const probePromise = computeHealthSnapshot(refresh);
+      if (!refresh) {
+        inFlightHealthCheck = probePromise;
+      }
+      const snapshot = await probePromise;
+      if (!refresh) {
+        cachedHealthPayload = { data: snapshot, expiresAt: Date.now() + HEALTH_CACHE_TTL_MS };
+        inFlightHealthCheck = null;
+      }
+      return res.json(snapshot);
+    } catch {
+      inFlightHealthCheck = null;
+      return res.status(500).json({ ok: false, error: 'Health diagnostic failed.' });
+    }
   });
 
   // --- EXISTING GEMINI SERVICE ROUTES (Server-Side) ---
@@ -1455,6 +1553,34 @@ ${contextBlock}`,
     }
   });
 
+  // Centralized Express API error handler (prevents dropped sockets & stack leaks)
+  app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
+    const reqId = (req as any).requestId || 'unknown';
+    const status = Number(err?.status || err?.statusCode) || 500;
+    const isPayloadError = err?.type === 'entity.too.large';
+    const resolvedStatus = isPayloadError ? 413 : status;
+    const errorCategory = isPayloadError
+      ? 'payload_too_large'
+      : err?.type === 'entity.parse.failed'
+      ? 'malformed_json'
+      : 'unhandled_express_error';
+    console.error(
+      '[ERR]',
+      JSON.stringify({ reqId, method: req.method, endpoint: req.path, status: resolvedStatus, errorCategory })
+    );
+    if (res.headersSent) {
+      return;
+    }
+    return res.status(resolvedStatus).json({
+      error: isPayloadError
+        ? 'Request payload exceeds server limit.'
+        : errorCategory === 'malformed_json'
+        ? 'Invalid JSON request body.'
+        : 'Internal server error.',
+      requestId: reqId,
+    });
+  });
+
   // Vite dev middleware or static production build
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -1470,9 +1596,13 @@ ${contextBlock}`,
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Orasoft Server running on http://0.0.0.0:${PORT}`);
   });
+  // Keep connections alive longer than Cloudflare Tunnel / reverse proxy idle reuse window
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+  server.requestTimeout = 120_000;
 }
 
 startServer();

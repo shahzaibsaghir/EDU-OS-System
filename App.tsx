@@ -44,7 +44,11 @@ import { DEFAULT_INSTITUTIONS } from './constants/institutions';
 import { RegistrationForm } from './components/RegistrationForm';
 import { AttendanceMarker, AttendanceCapturePayload } from './components/AttendanceMarker';
 import { GroupAttendanceScanner } from './components/GroupAttendanceScanner';
-import { detectFaceAndGetToken, enrollInFaceSet } from './services/facePlusService';
+import {
+  detectFaceAndGetToken,
+  enrollInFaceSet,
+  fetchHealthDiagnostics,
+} from './services/facePlusService';
 import { extractFaceDescriptor } from './services/localFaceService';
 import { fetchKnowledgeDocuments } from './services/geminiService';
 import { initWorkspaceAuth } from './services/googleWorkspaceAuth';
@@ -335,14 +339,18 @@ const App: React.FC = () => {
   currentUserRef.current = currentUser;
   const activeSettingsRef = useRef<InstituteSettings>(activeSettings);
   activeSettingsRef.current = activeSettings;
+  const onTenantUnauthorizedRef = useRef<() => void>(() => {});
 
   const persistCollection = useCallback(async (collection: string, items: any[]) => {
     if (!currentUserRef.current || currentUserRef.current.role === 'parent') return;
     try {
-      await apiFetch('/api/tenant/save', {
+      const res = await apiFetch('/api/tenant/save', {
         method: 'POST',
         body: JSON.stringify({ collection, items }),
       });
+      if (res.status === 401) {
+        onTenantUnauthorizedRef.current();
+      }
     } catch (err) {
       console.warn(`Failed to sync ${collection}:`, err);
     }
@@ -351,10 +359,13 @@ const App: React.FC = () => {
   const persistSettings = useCallback(async (nextSettings: InstituteSettings) => {
     if (!currentUserRef.current || currentUserRef.current.role === 'parent') return;
     try {
-      await apiFetch('/api/tenant/save', {
+      const res = await apiFetch('/api/tenant/save', {
         method: 'POST',
         body: JSON.stringify({ settings: nextSettings }),
       });
+      if (res.status === 401) {
+        onTenantUnauthorizedRef.current();
+      }
     } catch (err) {
       console.warn('Failed to sync settings:', err);
     }
@@ -363,10 +374,13 @@ const App: React.FC = () => {
   const persistInstitutionPatch = useCallback(async (patch: Partial<Institution>) => {
     if (!currentUserRef.current || currentUserRef.current.role !== 'admin') return;
     try {
-      await apiFetch('/api/tenant/save', {
+      const res = await apiFetch('/api/tenant/save', {
         method: 'POST',
         body: JSON.stringify({ institutionPatch: patch }),
       });
+      if (res.status === 401) {
+        onTenantUnauthorizedRef.current();
+      }
     } catch (err) {
       console.warn('Failed to sync institution update:', err);
     }
@@ -377,28 +391,40 @@ const App: React.FC = () => {
       return;
     }
     try {
-      await apiFetch('/api/tenant/attendance', {
+      const res = await apiFetch('/api/tenant/attendance', {
         method: 'POST',
         body: JSON.stringify({ records }),
       });
+      if (res.status === 401) {
+        onTenantUnauthorizedRef.current();
+      }
     } catch (err) {
       console.warn('Failed to sync attendance records:', err);
     }
   }, []);
 
-  const persistNotificationsAppend = useCallback(async (records: AutomatedNotification[]) => {
-    if (!currentUserRef.current || currentUserRef.current.role === 'parent' || records.length === 0) {
-      return;
-    }
-    try {
-      await apiFetch('/api/tenant/notifications', {
-        method: 'POST',
-        body: JSON.stringify({ records }),
-      });
-    } catch (err) {
-      console.warn('Failed to sync notifications:', err);
-    }
-  }, []);
+  const persistNotificationsAppend = useCallback(
+    async (records: AutomatedNotification[]): Promise<boolean> => {
+      if (!currentUserRef.current || currentUserRef.current.role === 'parent' || records.length === 0) {
+        return false;
+      }
+      try {
+        const res = await apiFetch('/api/tenant/notifications', {
+          method: 'POST',
+          body: JSON.stringify({ records }),
+        });
+        if (res.status === 401) {
+          onTenantUnauthorizedRef.current();
+          return false;
+        }
+        return res.ok;
+      } catch (err) {
+        console.warn('Failed to sync notifications:', err);
+        return false;
+      }
+    },
+    []
+  );
 
   const clearTenantState = useCallback(() => {
     setUsers([]);
@@ -428,6 +454,14 @@ const App: React.FC = () => {
     setSettingsByInst({});
     setKnowledgeDocs([]);
   }, []);
+
+  onTenantUnauthorizedRef.current = () => {
+    if (!currentUserRef.current) return;
+    currentUserRef.current = null;
+    setTenantAuthToken(null);
+    setCurrentUser(null);
+    clearTenantState();
+  };
 
   const loadPublicBootstrap = useCallback(async () => {
     try {
@@ -565,8 +599,7 @@ const App: React.FC = () => {
     const bootstrap = async () => {
       await loadPublicBootstrap();
       try {
-        const healthRes = await fetch('/api/health');
-        const health = await healthRes.json();
+        const health = await fetchHealthDiagnostics();
         if (!cancelled) {
           console.log('--- 🛠️ EDUOS SYSTEM DIAGNOSTICS ---');
           console.log(
@@ -672,174 +705,236 @@ const App: React.FC = () => {
         message: msg,
       });
       if (created.length > 0) {
-        setNotifications((prev) => [...prev, ...created]);
-        void persistNotificationsAppend(created);
+        if (!currentUserRef.current) return false;
+        setNotifications((prev) => [...created, ...prev].slice(0, 500));
+        return persistNotificationsAppend(created);
       }
+      return true;
     },
     [persistNotificationsAppend]
   );
+
+  // Keep latest tenant collections in refs so automated background checks never cause infinite re-render/dispatch loops
+  const tenantUsersRef = useRef(tenantUsers);
+  tenantUsersRef.current = tenantUsers;
+  const tenantAttendanceRef = useRef(tenantAttendance);
+  tenantAttendanceRef.current = tenantAttendance;
+  const tenantTimetableRef = useRef(tenantTimetable);
+  tenantTimetableRef.current = tenantTimetable;
+  const tenantSubjectsRef = useRef(tenantSubjects);
+  tenantSubjectsRef.current = tenantSubjects;
+  const tenantNotificationsRef = useRef(tenantNotifications);
+  tenantNotificationsRef.current = tenantNotifications;
+  const tenantFeesRef = useRef(tenantFees);
+  tenantFeesRef.current = tenantFees;
+  const tenantMessagesRef = useRef(tenantMessages);
+  tenantMessagesRef.current = tenantMessages;
+  const settingsByInstRef = useRef(settingsByInst);
+  settingsByInstRef.current = settingsByInst;
+  const dispatchedAbsenceKeysRef = useRef<Set<string>>(new Set());
+  const absenceCheckInFlightRef = useRef(false);
+  const absenceBatchDoneRef = useRef<Set<string>>(new Set());
+  const automatedCheckDoneRef = useRef<Set<string>>(new Set());
 
   // Automated Campus Absence & Class Absence Check (runs only for authenticated Admin/Teacher/Staff in active tenant)
   useEffect(() => {
     if (!currentUser || !['admin', 'teacher', 'staff'].includes(currentUser.role) || !activeInstitution) {
       return;
     }
-    const dispatchedKeys = new Set<string>();
+    const inst = activeInstitution;
+    let cancelled = false;
 
     const checkAbsences = async () => {
-      const now = new Date();
-      const today = now.toISOString().split('T')[0];
-      const todayWeekday = now.toLocaleDateString('en-US', { weekday: 'long' });
-      const currentMinutes = now.getHours() * 60 + now.getMinutes();
+      if (cancelled || absenceCheckInFlightRef.current) return;
+      absenceCheckInFlightRef.current = true;
+      try {
+        const now = new Date();
+        const today = now.toISOString().split('T')[0];
+        const todayWeekday = now.toLocaleDateString('en-US', { weekday: 'long' });
+        const currentMinutes = now.getHours() * 60 + now.getMinutes();
 
-      const inst = activeInstitution;
-      const instSettings = {
-        ...DEFAULT_SETTINGS,
-        ...(settingsByInst[inst.id] || {}),
-        institutionId: inst.id,
-      };
-      const targetTimeStr = instSettings.expectedArrivalTime || instSettings.absenceCheckTime || '08:30';
-      const [hour, minute] = targetTimeStr.split(':').map(Number);
-      const checkTime = new Date();
-      checkTime.setHours(hour || 8, minute || 30, 0, 0);
-
-      const activeStudents = tenantUsers.filter(
-        (u) => u.role === 'student' && u.status === 'active'
-      );
-
-      // 1. Campus Gate Absence Alert past Expected Arrival Time
-      if (now > checkTime && instSettings.lastAbsenceCheckDate !== today) {
-        for (const student of activeStudents) {
-          const hasArrived = tenantAttendance.some(
-            (a) =>
-              a.userId === student.id &&
-              (a.type === 'gate' || a.type === 'class') &&
-              a.date === today
-          );
-          const alreadySentToday = tenantNotifications.some(
-            (n) =>
-              n.userId === student.id &&
-              n.alertType === 'absence' &&
-              n.timestamp.startsWith(today)
-          );
-          if (!hasArrived && !alreadySentToday) {
-            const tpl =
-              instSettings.whatsappConfig?.templates?.absence || DEFAULT_WHATSAPP_TEMPLATES.absence;
-            const msg = renderAlertTemplate(tpl, {
-              institution: inst.shortCode,
-              student: student.name,
-              rollNo: student.rollNo || student.id,
-              time: targetTimeStr,
-            });
-            await handleDispatchAlertForInst(inst, instSettings, student, 'absence', msg);
-          }
-        }
-
-        const updatedSettings: InstituteSettings = {
-          ...instSettings,
-          lastAbsenceCheckDate: today,
+        const instSettings = {
+          ...DEFAULT_SETTINGS,
+          ...(settingsByInstRef.current[inst.id] || {}),
+          institutionId: inst.id,
         };
-        setSettingsByInst((prev) => ({ ...prev, [inst.id]: updatedSettings }));
-        void persistSettings(updatedSettings);
-      }
+        const targetTimeStr = instSettings.expectedArrivalTime || instSettings.absenceCheckTime || '08:30';
+        const [hour, minute] = targetTimeStr.split(':').map(Number);
+        const checkTime = new Date();
+        checkTime.setHours(hour || 8, minute || 30, 0, 0);
 
-      // 2. Classroom Absence Alert: Student entered Campus Gate today, lecture started +15m ago, no class record
-      const instTimetable = tenantTimetable.filter((t) => t.day === todayWeekday);
-      for (const student of activeStudents) {
-        const enteredGateToday = tenantAttendance.some(
-          (a) => a.userId === student.id && a.type === 'gate' && a.date === today
+        const activeStudents = tenantUsersRef.current.filter(
+          (u) => u.role === 'student' && u.status === 'active'
         );
-        if (!enteredGateToday) continue;
+        const currentAttendance = tenantAttendanceRef.current;
+        const currentNotifications = tenantNotificationsRef.current;
+        const currentTimetable = tenantTimetableRef.current;
+        const currentSubjects = tenantSubjectsRef.current;
 
-        const studentSlots = instTimetable.filter(
-          (t) => !student.course || t.courseId === student.course
-        );
-        for (const slot of studentSlots) {
-          const [sHour, sMin] = slot.startTime.split(':').map(Number);
-          const slotStartPlus15 = (sHour || 0) * 60 + (sMin || 0) + 15;
-          if (currentMinutes < slotStartPlus15) continue;
+        // 1. Campus Gate Absence Alert past Expected Arrival Time (at most once per institution per day)
+        const dailyBatchKey = `${inst.id}:${today}`;
+        if (
+          now > checkTime &&
+          instSettings.lastAbsenceCheckDate !== today &&
+          !absenceBatchDoneRef.current.has(dailyBatchKey)
+        ) {
+          // Mark date immediately before async dispatches so overlapping runs can never start
+          absenceBatchDoneRef.current.add(dailyBatchKey);
+          const updatedSettings: InstituteSettings = {
+            ...instSettings,
+            lastAbsenceCheckDate: today,
+          };
+          settingsByInstRef.current = { ...settingsByInstRef.current, [inst.id]: updatedSettings };
+          setSettingsByInst((prev) => ({ ...prev, [inst.id]: updatedSettings }));
+          void persistSettings(updatedSettings);
 
-          const attendedLecture = tenantAttendance.some(
-            (a) =>
-              a.userId === student.id &&
-              a.type === 'class' &&
-              a.date === today &&
-              a.subjectId === slot.subjectId
-          );
-          if (attendedLecture) continue;
+          for (const student of activeStudents) {
+            if (cancelled || !currentUserRef.current) break;
+            const absenceKey = `${inst.id}:${today}:${student.id}:absence`;
+            if (dispatchedAbsenceKeysRef.current.has(absenceKey)) continue;
 
-          const subject = tenantSubjects.find((s) => s.id === slot.subjectId);
-          const subTitle = subject?.title || slot.subjectId;
-          const dedupeKey = `${inst.id}:${today}:${student.id}:${slot.subjectId}`;
-          const alreadyAlerted =
-            dispatchedKeys.has(dedupeKey) ||
-            tenantNotifications.some(
+            const hasArrived = currentAttendance.some(
+              (a) =>
+                a.userId === student.id &&
+                (a.type === 'gate' || a.type === 'class') &&
+                a.date === today
+            );
+            const alreadySentToday = currentNotifications.some(
               (n) =>
                 n.userId === student.id &&
-                n.alertType === 'class_absence' &&
-                n.timestamp.startsWith(today) &&
-                n.message.includes(subTitle)
+                n.alertType === 'absence' &&
+                n.timestamp.startsWith(today)
             );
-
-          if (!alreadyAlerted) {
-            dispatchedKeys.add(dedupeKey);
-            const tpl =
-              instSettings.whatsappConfig?.templates?.class_absence ||
-              DEFAULT_WHATSAPP_TEMPLATES.class_absence;
-            const msg = renderAlertTemplate(tpl, {
-              institution: inst.shortCode,
-              student: student.name,
-              rollNo: student.rollNo || student.id,
-              subject: subTitle,
-              classroom: slot.classroom || 'Academic Room',
-              time: slot.startTime,
-            });
-            await handleDispatchAlertForInst(inst, instSettings, student, 'class_absence', msg);
+            if (!hasArrived && !alreadySentToday) {
+              dispatchedAbsenceKeysRef.current.add(absenceKey);
+              const tpl =
+                instSettings.whatsappConfig?.templates?.absence || DEFAULT_WHATSAPP_TEMPLATES.absence;
+              const msg = renderAlertTemplate(tpl, {
+                institution: inst.shortCode,
+                student: student.name,
+                rollNo: student.rollNo || student.id,
+                time: targetTimeStr,
+              });
+              const ok = await handleDispatchAlertForInst(inst, instSettings, student, 'absence', msg);
+              if (!ok) {
+                cancelled = true;
+                break;
+              }
+            }
           }
         }
+
+        // 2. Classroom Absence Alert: Student entered Campus Gate today, lecture started +15m ago, no class record
+        const instTimetable = currentTimetable.filter((t) => t.day === todayWeekday);
+        for (const student of activeStudents) {
+          if (cancelled || !currentUserRef.current) break;
+          const enteredGateToday = currentAttendance.some(
+            (a) => a.userId === student.id && a.type === 'gate' && a.date === today
+          );
+          if (!enteredGateToday) continue;
+
+          const studentSlots = instTimetable.filter(
+            (t) => !student.course || t.courseId === student.course
+          );
+          for (const slot of studentSlots) {
+            if (cancelled || !currentUserRef.current) break;
+            const [sHour, sMin] = slot.startTime.split(':').map(Number);
+            const slotStartPlus15 = (sHour || 0) * 60 + (sMin || 0) + 15;
+            if (currentMinutes < slotStartPlus15) continue;
+
+            const attendedLecture = currentAttendance.some(
+              (a) =>
+                a.userId === student.id &&
+                a.type === 'class' &&
+                a.date === today &&
+                a.subjectId === slot.subjectId
+            );
+            if (attendedLecture) continue;
+
+            const subject = currentSubjects.find((s) => s.id === slot.subjectId);
+            const subTitle = subject?.title || slot.subjectId;
+            const dedupeKey = `${inst.id}:${today}:${student.id}:${slot.subjectId}:class_absence`;
+            const alreadyAlerted =
+              dispatchedAbsenceKeysRef.current.has(dedupeKey) ||
+              currentNotifications.some(
+                (n) =>
+                  n.userId === student.id &&
+                  n.alertType === 'class_absence' &&
+                  n.timestamp.startsWith(today) &&
+                  n.message.includes(subTitle)
+              );
+
+            if (!alreadyAlerted) {
+              dispatchedAbsenceKeysRef.current.add(dedupeKey);
+              const tpl =
+                instSettings.whatsappConfig?.templates?.class_absence ||
+                DEFAULT_WHATSAPP_TEMPLATES.class_absence;
+              const msg = renderAlertTemplate(tpl, {
+                institution: inst.shortCode,
+                student: student.name,
+                rollNo: student.rollNo || student.id,
+                subject: subTitle,
+                classroom: slot.classroom || 'Academic Room',
+                time: slot.startTime,
+              });
+              const ok = await handleDispatchAlertForInst(inst, instSettings, student, 'class_absence', msg);
+              if (!ok) {
+                cancelled = true;
+                break;
+              }
+            }
+          }
+        }
+      } finally {
+        absenceCheckInFlightRef.current = false;
       }
     };
 
     const timer = setInterval(checkAbsences, 60000);
-    void checkAbsences();
-    return () => clearInterval(timer);
-  }, [
-    currentUser,
-    activeInstitution,
-    tenantUsers,
-    tenantAttendance,
-    tenantTimetable,
-    tenantSubjects,
-    tenantNotifications,
-    settingsByInst,
-    handleDispatchAlertForInst,
-    persistSettings,
-  ]);
+    // Slight defer lets initial tenant state finish hydrating before checking
+    const bootTimer = setTimeout(() => {
+      void checkAbsences();
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(bootTimer);
+      clearInterval(timer);
+    };
+  }, [currentUser?.id, currentUser?.role, activeInstitution?.id, handleDispatchAlertForInst, persistSettings]);
 
   // Automated Fee Notifications, Certificate Approval Requests & Semester Updates (Admin-only in active tenant)
   useEffect(() => {
     if (currentUser?.role !== 'admin' || !activeInstitution) return;
+    const inst = activeInstitution;
 
     const runAutomatedChecks = () => {
       const now = new Date();
       const today = now.toISOString().split('T')[0];
       const currentMonth = today.substring(0, 7);
+      const runKey = `${inst.id}:${today}`;
+      if (automatedCheckDoneRef.current.has(runKey)) return;
 
+      const currentUsers = tenantUsersRef.current;
+      if (currentUsers.length === 0) return;
+
+      const currentFees = tenantFeesRef.current;
+      const currentMessages = tenantMessagesRef.current;
       const newNotifications: AutomatedNotification[] = [];
       const newMessages: SystemMessage[] = [];
-      let updatedUsers = [...tenantUsers];
+      let updatedUsers = [...currentUsers];
       let usersChanged = false;
 
-      const inst = activeInstitution;
-      const currentSettings = settingsByInst[inst.id] || DEFAULT_SETTINGS;
+      const currentSettings = settingsByInstRef.current[inst.id] || DEFAULT_SETTINGS;
       let updatedInstSettings = { ...currentSettings, institutionId: inst.id };
       let instSettingsDirty = false;
+
+      automatedCheckDoneRef.current.add(runKey);
 
       if (currentSettings.lastFeeNotificationMonth !== currentMonth) {
         const students = updatedUsers.filter((u) => u.role === 'student' && u.status === 'active');
         students.forEach((student) => {
           newNotifications.push({
-            id: `fee-notif-${inst.id}-${Date.now()}-${student.id}`,
+            id: `fee-notif-${inst.id}-${currentMonth}-${student.id}`,
             institutionId: inst.id,
             userId: student.id,
             recipientPhone: student.parentPhone || student.phone || 'N/A',
@@ -868,13 +963,13 @@ const App: React.FC = () => {
         students.forEach((student) => {
           const courseEnded = new Date(student.courseEndDate!) <= now;
           if (courseEnded) {
-            const studentFees = tenantFees.filter((f) => f.studentId === student.id);
+            const studentFees = currentFees.filter((f) => f.studentId === student.id);
             const allFeesCleared =
               studentFees.length > 0 && studentFees.every((f) => f.status === 'paid');
 
             if (allFeesCleared) {
               newMessages.push({
-                id: `cert-req-${inst.id}-${Date.now()}-${student.id}`,
+                id: `cert-req-${inst.id}-${today}-${student.id}`,
                 institutionId: inst.id,
                 senderId: 'system',
                 receiverRole: 'admin',
@@ -921,7 +1016,7 @@ const App: React.FC = () => {
               usersChanged = true;
 
               newNotifications.push({
-                id: `sem-update-${inst.id}-${Date.now()}-${student.id}`,
+                id: `sem-update-${inst.id}-${today}-${student.id}`,
                 institutionId: inst.id,
                 userId: student.id,
                 recipientPhone: student.parentPhone || student.phone || 'N/A',
@@ -934,12 +1029,12 @@ const App: React.FC = () => {
 
           const daysIntoSemester = diffDays % 183;
           if (daysIntoSemester >= 178 && daysIntoSemester <= 182) {
-            const studentFees = tenantFees.filter(
+            const studentFees = currentFees.filter(
               (f) => f.studentId === student.id && f.status === 'pending'
             );
             if (studentFees.length > 0) {
               newNotifications.push({
-                id: `fee-warning-${inst.id}-${Date.now()}-${student.id}`,
+                id: `fee-warning-${inst.id}-${today}-${student.id}`,
                 institutionId: inst.id,
                 userId: student.id,
                 recipientPhone: student.parentPhone || student.phone || 'N/A',
@@ -954,12 +1049,17 @@ const App: React.FC = () => {
         instSettingsDirty = true;
       }
 
+      if (instSettingsDirty) {
+        settingsByInstRef.current = { ...settingsByInstRef.current, [inst.id]: updatedInstSettings };
+        setSettingsByInst((prev) => ({ ...prev, [inst.id]: updatedInstSettings }));
+        void persistSettings(updatedInstSettings);
+      }
       if (newNotifications.length > 0) {
-        setNotifications((prev) => [...prev, ...newNotifications]);
+        setNotifications((prev) => [...newNotifications, ...prev].slice(0, 500));
         void persistNotificationsAppend(newNotifications);
       }
       if (newMessages.length > 0) {
-        const nextMsgs = [...tenantMessages, ...newMessages];
+        const nextMsgs = [...currentMessages, ...newMessages];
         setMessages((prev) => mergeScoped(prev, inst.id, nextMsgs));
         void persistCollection('messages', nextMsgs);
       }
@@ -967,26 +1067,15 @@ const App: React.FC = () => {
         setUsers((prev) => mergeScoped(prev, inst.id, updatedUsers));
         void persistCollection('users', updatedUsers);
       }
-      if (instSettingsDirty) {
-        setSettingsByInst((prev) => ({ ...prev, [inst.id]: updatedInstSettings }));
-        void persistSettings(updatedInstSettings);
-      }
     };
 
     const timer = setInterval(runAutomatedChecks, 3600000);
-    runAutomatedChecks();
-    return () => clearInterval(timer);
-  }, [
-    currentUser,
-    activeInstitution,
-    tenantUsers,
-    tenantFees,
-    tenantMessages,
-    settingsByInst,
-    persistNotificationsAppend,
-    persistCollection,
-    persistSettings,
-  ]);
+    const bootTimer = setTimeout(runAutomatedChecks, 2000);
+    return () => {
+      clearTimeout(bootTimer);
+      clearInterval(timer);
+    };
+  }, [currentUser?.id, currentUser?.role, activeInstitution?.id, persistNotificationsAppend, persistCollection, persistSettings]);
 
   // --- PORTAL AUTH & TENANT PROVISIONING ---
   const appendPlatformAudit = useCallback((actor: string, action: string, target: string) => {
